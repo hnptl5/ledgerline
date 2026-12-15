@@ -1,0 +1,45 @@
+@import "tailwindcss";
+@import "../styles/tokens.css";
+@import "../styles/tailwind-theme.css";
+
+@layer base {
+  html {
+    background: var(--ll-color-bg);
+    color: var(--ll-color-text);
+    font-family: var(--ll-font-sans);
+  }
+  body {
+    font-size: var(--ll-text-sm);
+    line-height: var(--ll-text-sm--line-height);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ll-color-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--ll-color-accent-soft);
+  }
+}
+
+@utility num {
+  font-family: var(--ll-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@utility sr-only-focusable {
+  position: absolute;
+  left: -9999px;
+  &:focus {
+    left: var(--ll-space-4);
+    top: var(--ll-space-4);
+    z-index: 50;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
