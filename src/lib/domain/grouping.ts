@@ -41,6 +41,7 @@ function start(fill: Fill, signedQty: number): Working {
       avgEntry: 0,
       grossPnl: 0,
       fees: 0,
+      funding: 0,
       netPnl: 0,
       fillIds: [],
       closedByExpiry: false,
@@ -149,4 +150,27 @@ export function groupTrades(fills: Fill[], events: CashEvent[] = []): Trade[] {
 
   for (const w of open.values()) done.push(finish(w));
   return done.sort((a, b) => (a.openedAt < b.openedAt ? 1 : a.openedAt > b.openedAt ? -1 : 0));
+}
+
+/**
+ * Adds perpetual funding payments to the trades that were open when they were
+ * paid: same account and symbol, openedAt ≤ payment time ≤ closedAt (or still open).
+ * A payment without a symbol goes to the one trade open at that moment, if exactly one.
+ * Mutates `trades` (funding, netPnl) and returns the payments it couldn't place.
+ */
+export function attachFunding(trades: Trade[], events: CashEvent[]): CashEvent[] {
+  const unmatched: CashEvent[] = [];
+  const openAt = (t: Trade, time: string) => t.openedAt <= time && (!t.closedAt || time <= t.closedAt);
+  for (const ev of events) {
+    if (ev.kind !== "funding" || !ev.amount) continue;
+    const candidates = trades.filter((t) => t.accountId === ev.accountId && openAt(t, ev.time) && (!ev.symbol || t.symbol === ev.symbol));
+    const target = ev.symbol ? candidates[0] : candidates.length === 1 ? candidates[0] : undefined;
+    if (!target) {
+      unmatched.push(ev);
+      continue;
+    }
+    target.funding = round(target.funding + ev.amount);
+    target.netPnl = round(target.netPnl + ev.amount);
+  }
+  return unmatched;
 }

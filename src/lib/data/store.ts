@@ -22,6 +22,7 @@ const wrap =
 export const listAccounts = wrap("listAccounts");
 export const getAccount = wrap("getAccount");
 export const listTrades = wrap("listTrades");
+export const unmatchedFunding = wrap("unmatchedFunding");
 export const getTrade = wrap("getTrade");
 export const listTags = wrap("listTags");
 export const updateJournal = wrap("updateJournal");

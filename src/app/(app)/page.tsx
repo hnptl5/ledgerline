@@ -8,7 +8,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { CalendarMonth } from "@/components/ui/calendar-month";
 import { EquityChart, PnlBars } from "@/components/ui/charts";
 import { getActiveAccount } from "@/lib/session";
-import { listTrades } from "@/lib/data/store";
+import { listTrades, unmatchedFunding } from "@/lib/data/store";
 import { computeStats, dailyResults, equityCurve, localDate } from "@/lib/domain/stats";
 import { displaySymbol, displayZone, fmtDateTime } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
@@ -52,7 +52,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   const rangeKey = (RANGES.find((r) => r.key === sp.range)?.key ?? "30d") as RangeKey;
   const range = RANGES.find((r) => r.key === rangeKey)!;
   const { account } = await getActiveAccount();
-  const all = await listTrades(account.id);
+  const [all, loose] = await Promise.all([listTrades(account.id), unmatchedFunding(account.id)]);
   const cur = account.currency;
   const zone = displayZone(account);
 
@@ -94,10 +94,19 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         </Banner>
       )}
 
+      {loose.count > 0 && (
+        <Banner tone="warning">
+          {loose.count} funding payment{loose.count === 1 ? "" : "s"} ({formatMoney(loose.total, cur, { sign: true })}) didn&apos;t match any
+          open trade, so {loose.count === 1 ? "it isn't" : "they aren't"} in the numbers below. This usually means the
+          trade that paid it is older than the fills Ledgerline has.
+        </Banner>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RangePicker current={rangeKey} />
         <p className="text-sm text-muted">
           {s.trades} closed trade{s.trades === 1 ? "" : "s"} · {formatMoney(s.fees, cur)} fees
+          {s.funding !== 0 && <> · {formatMoney(s.funding, cur, { sign: true })} funding</>}
         </p>
       </div>
 

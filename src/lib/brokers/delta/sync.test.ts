@@ -17,7 +17,7 @@ let deltaId = "";
 const now = Date.parse("2026-11-06T00:00:00Z");
 const product = { contract_type: "perpetual_futures", contract_value: "0.001", settling_asset: { symbol: "INR" } };
 const apiFill = (id: string, side: "buy" | "sell", price: string, at: string) => ({
-  id, size: 10, price, commission: "22.5", created_at: at, side, order_id: 1, product_symbol: "BTCUSD", settling_asset_symbol: "INR", product,
+  id, size: 10, price, commission: "22.5", created_at: at, side, order_id: 1, product_symbol: "BTCUSD", product_id: 27, settling_asset_symbol: "INR", product,
 });
 
 function fakeDelta(fills: unknown[], opt: { settle?: string } = {}) {
@@ -32,7 +32,10 @@ function fakeDelta(fills: unknown[], opt: { settle?: string } = {}) {
       return new Response(JSON.stringify({ success: true, result, meta: { after: after ? null : fills.length > 1 ? "p2" : null } }));
     }
     if (u.pathname === "/v2/wallet/transactions") {
-      return new Response(JSON.stringify({ success: true, result: [{ id: 77, amount: "-3.25", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-05T08:00:00Z", meta_data: { product_symbol: "BTCUSD" } }], meta: { after: null } }));
+      return new Response(JSON.stringify({ success: true, result: [
+        { id: 77, amount: "-3.25", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-05T08:00:00Z", meta_data: { product_symbol: "BTCUSD" } },
+        { id: 78, amount: "-1.50", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-04T15:35:00Z", product_id: 27 },
+      ], meta: { after: null } }));
     }
     return new Response(JSON.stringify({ success: true, result: [] }));
   }) as unknown as typeof fetch;
@@ -71,6 +74,9 @@ test("first sync saves fills and funding, replaces sample trades, second sync ad
   const trades = await me.listTrades(deltaId);
   assert.equal(trades.length, 1);
   assert.equal(trades[0].grossPnl, 200);
+  assert.equal(trades[0].funding, -1.5, "payment found by product id, during the trade");
+  assert.equal(trades[0].netPnl, 200 - 45 - 1.5);
+  assert.deepEqual(await me.unmatchedFunding(deltaId), { count: 1, total: -3.25 }, "payment after the trade closed is reported");
 
   const r2 = await sync.syncDeltaAccount(deltaId, { fetch: fakeDelta(fills).fetch, now: () => now });
   assert.equal(r2.fillsAdded, 0);

@@ -11,6 +11,7 @@ export interface DeltaApiFill {
   side: "buy" | "sell";
   order_id?: string | number;
   product_symbol: string;
+  product_id?: number;
   fill_type?: string;
   settling_asset_symbol?: string;
   product?: { contract_type?: string; contract_value?: string | number; settling_asset?: { symbol?: string } };
@@ -52,15 +53,17 @@ export function mapFill(f: DeltaApiFill, accountId: string): Omit<Fill, "id"> {
   };
 }
 
-export function mapFunding(t: DeltaApiTx, accountId: string): Omit<CashEvent, "id"> {
+/** `symbols` maps Delta product ids to symbols (from fills), for payments that only carry product_id. */
+export function mapFunding(t: DeltaApiTx, accountId: string, symbols: Map<number, string> = new Map()): Omit<CashEvent, "id"> {
+  const symbol = t.meta_data?.product_symbol ?? (t.product_id != null ? symbols.get(t.product_id) : undefined);
   return {
     accountId,
     brokerEventId: `tx_${t.id}`,
     time: new Date(t.created_at).toISOString(),
     kind: "funding",
-    symbol: t.meta_data?.product_symbol,
+    symbol,
     amount: Number(t.amount) || 0,
-    description: `Funding${t.meta_data?.product_symbol ? ` ${t.meta_data.product_symbol}` : ""}`,
+    description: `Funding${symbol ? ` ${symbol}` : ""}`,
   };
 }
 

@@ -85,7 +85,9 @@ export async function syncDeltaAccount(accountId: string, opts: Opts = {}): Prom
       rows.forEach((r) => have.add(r.id));
     }
     const fresh = mapped.filter((f) => !have.has(f.brokerFillId));
-    const events = funding.map((t) => mapFunding(t, accountId));
+    const symbols = new Map<number, string>();
+    for (const f of fillsRes.items) if (f.product_id != null) symbols.set(f.product_id, f.product_symbol);
+    const events = funding.map((t) => mapFunding(t, accountId, symbols));
 
     let added = 0;
     if (fresh.length || events.length) {

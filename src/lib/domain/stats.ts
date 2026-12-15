@@ -8,6 +8,7 @@ export interface Stats {
   netPnl: number;
   grossPnl: number;
   fees: number;
+  funding: number;
   winRate: number | null; // 0..1
   avgWin: number | null;
   avgLoss: number | null; // negative
@@ -45,6 +46,7 @@ export function computeStats(all: Trade[]): Stats {
     netPnl: net,
     grossPnl: sum(trades, (t) => t.grossPnl),
     fees: sum(trades, (t) => t.fees),
+    funding: sum(trades, (t) => t.funding),
     winRate: trades.length ? wins.length / trades.length : null,
     avgWin: wins.length ? winSum / wins.length : null,
     avgLoss: losses.length ? lossSum / losses.length : null,

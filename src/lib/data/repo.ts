@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "../db/client.ts";
-import { groupTrades, tradeKey } from "../domain/grouping.ts";
+import { attachFunding, groupTrades, tradeKey } from "../domain/grouping.ts";
 import type { BrokerAccount, CashEvent, Fill, ImportBatch, Trade, TradeJournal } from "../domain/types.ts";
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
@@ -102,8 +102,8 @@ export function forUser(userId: string) {
     return !!(await getAccount(accountId));
   }
 
-  async function tradesFor(accountId: string): Promise<{ trades: JournaledTrade[]; fills: Fill[] }> {
-    if (!(await owns(accountId))) return { trades: [], fills: [] };
+  async function tradesFor(accountId: string): Promise<{ trades: JournaledTrade[]; fills: Fill[]; unmatched: CashEvent[] }> {
+    if (!(await owns(accountId))) return { trades: [], fills: [], unmatched: [] };
     const [fillRows, eventRows, journalRows] = await Promise.all([
       db.select().from(fill).where(eq(fill.accountId, accountId)).orderBy(asc(fill.time)),
       db.select().from(cashEvent).where(eq(cashEvent.accountId, accountId)),
@@ -117,11 +117,20 @@ export function forUser(userId: string) {
       ]),
     );
     const sampleIds = new Set(fills.filter((f) => f.source === "seed").map((f) => f.id));
-    const trades = groupTrades(fills, eventRows.map(toEvent)).map((t) => {
+    const events = eventRows.map(toEvent);
+    const grouped = groupTrades(fills, events);
+    const unmatched = attachFunding(grouped, events);
+    const trades = grouped.map((t) => {
       const key = tradeKey(t);
       return { ...t, journal: journals.get(key) ?? emptyJournal(key), sample: t.fillIds.every((id) => sampleIds.has(id)) };
     });
-    return { trades, fills };
+    return { trades, fills, unmatched };
+  }
+
+  /** Funding payments that no trade was open for (shown on the dashboard so nothing is silently lost). */
+  async function unmatchedFunding(accountId: string): Promise<{ count: number; total: number }> {
+    const { unmatched } = await tradesFor(accountId);
+    return { count: unmatched.length, total: Math.round(unmatched.reduce((s, e) => s + e.amount, 0) * 100) / 100 };
   }
 
   async function listTrades(accountId: string, filter: TradeFilter = {}): Promise<JournaledTrade[]> {
@@ -239,7 +248,7 @@ export function forUser(userId: string) {
     return rows.map((r) => r.id);
   }
 
-  return { listAccounts, getAccount, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {

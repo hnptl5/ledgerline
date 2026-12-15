@@ -89,6 +89,9 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
               <Fact label="Avg exit">{fmtPrice(t.avgExit, cur)}</Fact>
               <Fact label="Gross P&L">{t.closedAt ? formatMoney(t.grossPnl, cur, { sign: true }) : "—"}</Fact>
               <Fact label="Fees">{formatMoney(t.fees, cur)}</Fact>
+              {(t.instrument === "perpetual" || t.funding !== 0) && (
+                <Fact label="Funding">{t.funding === 0 ? formatMoney(0, cur) : formatMoney(t.funding, cur, { sign: true })}</Fact>
+              )}
             </dl>
           </Card>
 

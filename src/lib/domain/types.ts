@@ -84,6 +84,9 @@ export interface Trade {
   avgExit?: number;
   grossPnl: number;
   fees: number;
+  /** Perpetual funding while the trade was open: + received, − paid. */
+  funding: number;
+  /** grossPnl − fees + funding */
   netPnl: number;
   fillIds: string[];
   closedByExpiry: boolean;
