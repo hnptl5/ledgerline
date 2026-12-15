@@ -78,7 +78,7 @@ export function CalendarMonth({
                     <span className={compact ? "" : "md:hidden"}>{shortAmount(r.pnl)}</span>
                     {!compact && <span className="hidden md:inline">{formatMoney(r.pnl, currency, { sign: true })}</span>}
                   </span>
-                  {!compact && <span className="hidden text-xs text-subtle md:inline">{r.trades} trades</span>}
+                  {!compact && <span className="hidden text-xs text-subtle md:inline">{r.trades} trade{r.trades === 1 ? "" : "s"}</span>}
                 </span>
               )}
             </button>
