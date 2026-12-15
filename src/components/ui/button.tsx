@@ -18,6 +18,16 @@ const sizes: Record<Size, string> = {
   lg: "h-12 px-5 text-base gap-2",
 };
 
+/** Button look for links (e.g. next/link), so nothing nests a <button> inside an <a>. */
+export function buttonClasses(variant: Variant = "primary", size: Size = "md", className?: string) {
+  return cn(
+    "inline-flex items-center justify-center rounded-md font-semibold whitespace-nowrap transition-colors",
+    variants[variant],
+    sizes[size],
+    className,
+  );
+}
+
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
   size?: Size;
