@@ -8,11 +8,14 @@
     "start": "next start",
     "lint": "eslint",
     "dev:local": "node scripts/dev-local.mjs",
-    "test": "node --test \"src/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "test": "node --env-file-if-exists=.env.local --conditions=react-server --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "clsx": "^2.1.1",
+    "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.92.0",
     "next": "16.5.2",
     "radix-ui": "^1.8.4",

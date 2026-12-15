@@ -3,6 +3,9 @@ import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
 import { Badge, Card } from "@/components/ui/display";
 import { listAccounts, hasSampleData } from "@/lib/data/store";
 import { getActiveAccount } from "@/lib/session";
+import { requireUser } from "@/lib/auth/session";
+import { signOut, signOutEverywhere } from "@/app/actions";
+import { buttonClasses } from "@/components/ui/button";
 import { ClearSampleButton } from "./clear-sample";
 
 export const metadata = { title: "Settings · Ledgerline" };
@@ -17,6 +20,7 @@ async function SettingsBody() {
   const { account: active } = await getActiveAccount();
   const accounts = await listAccounts();
   const samples = await Promise.all(accounts.map((a) => hasSampleData(a.id)));
+  const user = await requireUser();
 
   return (
     <div className="flex flex-col gap-6">
@@ -42,6 +46,22 @@ async function SettingsBody() {
             </li>
           ))}
         </ul>
+      </Card>
+      <Card className="flex flex-col gap-3">
+        <div>
+          <h2 className="text-lg text-fg">Sign-in</h2>
+          <p className="text-sm text-muted">
+            Signed in as <span className="text-fg">{user.email}</span>. Sessions last 30 days.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <form action={signOut}>
+            <button type="submit" className={buttonClasses("secondary", "md")}>Sign out</button>
+          </form>
+          <form action={signOutEverywhere}>
+            <button type="submit" className={buttonClasses("ghost", "md")}>Sign out on every device</button>
+          </form>
+        </div>
       </Card>
     </div>
   );

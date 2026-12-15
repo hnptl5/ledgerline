@@ -1,0 +1,88 @@
+/*
+ * Integration tests against the database in DATABASE_URL. They create throwaway
+ * users (emails under example.test) and delete them, with everything they own, at the end.
+ */
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+
+const hasDb = !!process.env.DATABASE_URL;
+const opts = { skip: hasDb ? false : "DATABASE_URL not set" };
+
+const fixture = readFileSync(new URL("../importers/__fixtures__/tos-sample.csv", import.meta.url), "utf8");
+const run = randomUUID().slice(0, 8);
+let users: typeof import("../auth/users.ts");
+let repo: typeof import("./repo.ts");
+let a = "", b = "";
+
+before(async () => {
+  if (!hasDb) return;
+  users = await import("../auth/users.ts");
+  repo = await import("./repo.ts");
+  const ra = await users.createOwner(`a-${run}@example.test`, "test-password-aaaa", { allowAdditional: true, seed: false });
+  const rb = await users.createOwner(`b-${run}@example.test`, "test-password-bbbb", { allowAdditional: true, seed: false });
+  assert.ok(ra.ok && rb.ok);
+  a = ra.userId;
+  b = rb.userId;
+});
+
+after(async () => {
+  if (!hasDb) return;
+  for (const id of [a, b]) if (id) await users.deleteUser(id);
+});
+
+test("second user sees nothing of the first user's data", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
+  const batch = await A.importTosStatement(tos.id, "sample.csv", fixture);
+  assert.equal(batch.fillsAdded, 5);
+
+  const trades = await A.listTrades(tos.id);
+  assert.ok(trades.length > 0);
+  await A.updateJournal(trades[0].journal.tradeKey, { notes: "mine", tags: ["x"] });
+
+  assert.equal(await B.getAccount(tos.id), undefined);
+  assert.deepEqual(await B.listTrades(tos.id), []);
+  assert.equal(await B.getTrade(tos.id, trades[0].id), undefined);
+  assert.deepEqual(await B.listImports(tos.id), []);
+  assert.deepEqual(await B.listTags(tos.id), []);
+  assert.equal(await B.updateJournal(trades[0].journal.tradeKey, { notes: "hijack" }), undefined);
+  assert.equal(await B.clearSampleData(tos.id), 0);
+  await assert.rejects(B.importTosStatement(tos.id, "x.csv", fixture));
+  assert.equal((await B.listAccounts()).some((x) => x.id === tos.id), false);
+
+  const again = await A.getTrade(tos.id, trades[0].id);
+  assert.equal(again?.trade.journal.notes, "mine");
+});
+
+test("importing the same file twice adds nothing", opts, async () => {
+  const A = repo.forUser(a);
+  const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
+  const batch = await A.importTosStatement(tos.id, "sample.csv", fixture);
+  assert.equal(batch.fillsAdded, 0);
+  assert.equal(batch.duplicates, 5);
+});
+
+test("sign-up is closed once an owner exists", opts, async () => {
+  const r = await users.createOwner(`c-${run}@example.test`, "test-password-cccc");
+  assert.equal(r.ok, false);
+});
+
+test("login locks after 5 wrong passwords", opts, async () => {
+  const ip = `test-${run}`;
+  for (let i = 0; i < 5; i++) {
+    const r = await users.verifyLogin(`a-${run}@example.test`, "wrong-password", ip);
+    assert.equal(r.ok, false);
+  }
+  const r = await users.verifyLogin(`a-${run}@example.test`, "test-password-aaaa", ip);
+  assert.equal(r.ok, false);
+  assert.equal(!r.ok && r.limited, true);
+});
+
+test("sessions: valid token finds the user, deleted token doesn't", opts, async () => {
+  const { token } = await users.createSessionRow(a, "test");
+  assert.equal((await users.findSessionUser(token))?.id, a);
+  await users.deleteSessionRow(token);
+  assert.equal(await users.findSessionUser(token), null);
+});

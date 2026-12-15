@@ -2,6 +2,8 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
 import { clearSampleData, getAccount, importTosStatement, updateJournal } from "@/lib/data/store";
 
@@ -74,4 +76,14 @@ export async function removeSampleData() {
   const { account } = await getActiveAccount();
   await clearSampleData(account.id);
   refreshAll();
+}
+
+export async function signOut() {
+  await endSession(false);
+  redirect("/login");
+}
+
+export async function signOutEverywhere() {
+  await endSession(true);
+  redirect("/login");
 }

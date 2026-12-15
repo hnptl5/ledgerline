@@ -1,0 +1,252 @@
+/*
+ * Postgres data access, scoped to one user. Every function checks that the
+ * broker account belongs to `userId`; a foreign account id behaves as missing.
+ * No Next.js imports, so tests can call forUser() with any user.
+ */
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { getDb, schema } from "../db/client.ts";
+import { groupTrades, tradeKey } from "../domain/grouping.ts";
+import type { BrokerAccount, CashEvent, Fill, ImportBatch, Trade, TradeJournal } from "../domain/types.ts";
+import { parseTosStatement } from "../importers/tos-statement.ts";
+
+const { brokerAccount, fill, cashEvent, tradeJournal, importBatch } = schema;
+
+export type JournaledTrade = Trade & { journal: TradeJournal; sample: boolean };
+
+export interface TradeFilter {
+  from?: string; // YYYY-MM-DD inclusive, by open time (UTC date)
+  to?: string;
+  symbol?: string;
+  result?: "win" | "loss" | "open";
+  tag?: string;
+}
+
+type FillRow = typeof fill.$inferSelect;
+type EventRow = typeof cashEvent.$inferSelect;
+type AccountRow = typeof brokerAccount.$inferSelect;
+
+const iso = (s: string) => new Date(s).toISOString();
+
+function toAccount(r: AccountRow): BrokerAccount {
+  return {
+    id: r.id,
+    name: r.name,
+    connector: r.connector as BrokerAccount["connector"],
+    currency: r.currency as BrokerAccount["currency"],
+    timeZone: r.timeZone,
+    createdAt: iso(r.createdAt),
+  };
+}
+
+function toFill(r: FillRow): Fill {
+  return {
+    id: r.id,
+    accountId: r.accountId,
+    brokerFillId: r.brokerFillId,
+    orderId: r.orderId ?? undefined,
+    time: iso(r.time),
+    symbol: r.symbol,
+    instrument: r.instrument as Fill["instrument"],
+    option: r.option ?? undefined,
+    side: r.side as Fill["side"],
+    qty: r.qty,
+    price: r.price,
+    multiplier: r.multiplier,
+    fee: r.fee,
+    positionEffect: (r.positionEffect ?? undefined) as Fill["positionEffect"],
+    orderType: r.orderType ?? undefined,
+    source: r.source as Fill["source"],
+  };
+}
+
+function toEvent(r: EventRow): CashEvent {
+  return {
+    id: r.id,
+    accountId: r.accountId,
+    brokerEventId: r.brokerEventId,
+    time: iso(r.time),
+    kind: r.kind as CashEvent["kind"],
+    symbol: r.symbol ?? undefined,
+    qty: r.qty ?? undefined,
+    amount: r.amount,
+    description: r.description,
+  };
+}
+
+function emptyJournal(key: string): TradeJournal {
+  return { tradeKey: key, notes: "", tags: [] };
+}
+
+/** Trade keys look like `accountId|symbol|openedAt`. */
+export function accountIdFromKey(key: string): string {
+  return key.split("|")[0] ?? "";
+}
+
+export function forUser(userId: string) {
+  const db = getDb();
+
+  async function listAccounts(): Promise<BrokerAccount[]> {
+    const rows = await db.select().from(brokerAccount).where(eq(brokerAccount.userId, userId)).orderBy(asc(brokerAccount.createdAt), asc(brokerAccount.name));
+    return rows.map(toAccount);
+  }
+
+  async function getAccount(id: string): Promise<BrokerAccount | undefined> {
+    const [row] = await db.select().from(brokerAccount).where(and(eq(brokerAccount.id, id), eq(brokerAccount.userId, userId))).limit(1);
+    return row ? toAccount(row) : undefined;
+  }
+
+  async function owns(accountId: string): Promise<boolean> {
+    return !!(await getAccount(accountId));
+  }
+
+  async function tradesFor(accountId: string): Promise<{ trades: JournaledTrade[]; fills: Fill[] }> {
+    if (!(await owns(accountId))) return { trades: [], fills: [] };
+    const [fillRows, eventRows, journalRows] = await Promise.all([
+      db.select().from(fill).where(eq(fill.accountId, accountId)).orderBy(asc(fill.time)),
+      db.select().from(cashEvent).where(eq(cashEvent.accountId, accountId)),
+      db.select().from(tradeJournal).where(eq(tradeJournal.accountId, accountId)),
+    ]);
+    const fills = fillRows.map(toFill);
+    const journals = new Map<string, TradeJournal>(
+      journalRows.map((j) => [
+        j.tradeKey,
+        { tradeKey: j.tradeKey, notes: j.notes, tags: j.tags, plannedStop: j.plannedStop ?? undefined, plannedTarget: j.plannedTarget ?? undefined },
+      ]),
+    );
+    const sampleIds = new Set(fills.filter((f) => f.source === "seed").map((f) => f.id));
+    const trades = groupTrades(fills, eventRows.map(toEvent)).map((t) => {
+      const key = tradeKey(t);
+      return { ...t, journal: journals.get(key) ?? emptyJournal(key), sample: t.fillIds.every((id) => sampleIds.has(id)) };
+    });
+    return { trades, fills };
+  }
+
+  async function listTrades(accountId: string, filter: TradeFilter = {}): Promise<JournaledTrade[]> {
+    const { trades } = await tradesFor(accountId);
+    return trades.filter((t) => {
+      if (filter.from && t.openedAt.slice(0, 10) < filter.from) return false;
+      if (filter.to && t.openedAt.slice(0, 10) > filter.to) return false;
+      if (filter.symbol && !t.symbol.toLowerCase().includes(filter.symbol.toLowerCase())) return false;
+      if (filter.result === "open" && t.closedAt) return false;
+      if (filter.result === "win" && !(t.closedAt && t.netPnl > 0)) return false;
+      if (filter.result === "loss" && !(t.closedAt && t.netPnl < 0)) return false;
+      if (filter.tag && !t.journal.tags.includes(filter.tag)) return false;
+      return true;
+    });
+  }
+
+  async function getTrade(accountId: string, tradeId: string): Promise<{ trade: JournaledTrade; fills: Fill[] } | undefined> {
+    const { trades, fills } = await tradesFor(accountId);
+    const trade = trades.find((t) => t.id === tradeId);
+    if (!trade) return undefined;
+    const ids = new Set(trade.fillIds);
+    return { trade, fills: fills.filter((f) => ids.has(f.id)) };
+  }
+
+  async function listTags(accountId: string): Promise<string[]> {
+    const { trades } = await tradesFor(accountId);
+    return [...new Set(trades.flatMap((t) => t.journal.tags))].sort((a, b) => a.localeCompare(b));
+  }
+
+  async function updateJournal(
+    key: string,
+    patch: Partial<Pick<TradeJournal, "notes" | "tags" | "plannedStop" | "plannedTarget">>,
+  ): Promise<TradeJournal | undefined> {
+    const accountId = accountIdFromKey(key);
+    if (!(await owns(accountId))) return undefined;
+    const set: Partial<typeof tradeJournal.$inferInsert> = { updatedAt: new Date().toISOString() };
+    if (patch.notes !== undefined) set.notes = patch.notes;
+    if (patch.tags !== undefined) set.tags = patch.tags;
+    if ("plannedStop" in patch) set.plannedStop = patch.plannedStop ?? null;
+    if ("plannedTarget" in patch) set.plannedTarget = patch.plannedTarget ?? null;
+    const [row] = await db
+      .insert(tradeJournal)
+      .values({ accountId, tradeKey: key, notes: "", tags: [], ...set })
+      .onConflictDoUpdate({ target: [tradeJournal.accountId, tradeJournal.tradeKey], set })
+      .returning();
+    return { tradeKey: row.tradeKey, notes: row.notes, tags: row.tags, plannedStop: row.plannedStop ?? undefined, plannedTarget: row.plannedTarget ?? undefined };
+  }
+
+  async function importTosStatement(accountId: string, fileName: string, text: string): Promise<ImportBatch> {
+    const account = await getAccount(accountId);
+    if (!account) throw new Error("Unknown account");
+    const parsed = parseTosStatement(text, accountId, account.timeZone);
+    const batchId = `imp_${randomUUID()}`;
+    await db.insert(importBatch).values({
+      id: batchId, accountId, source: "csv", fileName: fileName.slice(0, 200),
+      fillsFound: parsed.fills.length, fillsAdded: 0, duplicates: 0, warnings: parsed.warnings,
+    });
+
+    let added = 0;
+    const rows = parsed.fills.map((f) => ({
+      ...f,
+      id: `f_${randomUUID()}`,
+      accountId,
+      option: f.option ?? null,
+      orderId: f.orderId ?? null,
+      positionEffect: f.positionEffect ?? null,
+      orderType: f.orderType ?? null,
+      importId: batchId,
+    }));
+    for (let i = 0; i < rows.length; i += 200) {
+      const res = await db.insert(fill).values(rows.slice(i, i + 200)).onConflictDoNothing({ target: [fill.accountId, fill.brokerFillId] }).returning({ id: fill.id });
+      added += res.length;
+    }
+    if (parsed.events.length) {
+      await db
+        .insert(cashEvent)
+        .values(parsed.events.map((e) => ({ ...e, id: `e_${randomUUID()}`, accountId, symbol: e.symbol ?? null, qty: e.qty ?? null })))
+        .onConflictDoNothing({ target: [cashEvent.accountId, cashEvent.brokerEventId] });
+    }
+    const [batch] = await db
+      .update(importBatch)
+      .set({ fillsAdded: added, duplicates: parsed.fills.length - added })
+      .where(eq(importBatch.id, batchId))
+      .returning();
+    return toBatch(batch);
+  }
+
+  async function listImports(accountId: string): Promise<ImportBatch[]> {
+    if (!(await owns(accountId))) return [];
+    const rows = await db.select().from(importBatch).where(eq(importBatch.accountId, accountId)).orderBy(desc(importBatch.at)).limit(50);
+    return rows.map(toBatch);
+  }
+
+  async function hasSampleData(accountId: string): Promise<boolean> {
+    if (!(await owns(accountId))) return false;
+    const rows = await db.select({ id: fill.id }).from(fill).where(and(eq(fill.accountId, accountId), eq(fill.source, "seed"))).limit(1);
+    return rows.length > 0;
+  }
+
+  async function clearSampleData(accountId: string): Promise<number> {
+    if (!(await owns(accountId))) return 0;
+    const res = await db.delete(fill).where(and(eq(fill.accountId, accountId), eq(fill.source, "seed"))).returning({ id: fill.id });
+    return res.length;
+  }
+
+  /** Accounts of this user among `ids` (used to check bulk requests). */
+  async function ownedAmong(ids: string[]): Promise<string[]> {
+    if (!ids.length) return [];
+    const rows = await db.select({ id: brokerAccount.id }).from(brokerAccount).where(and(eq(brokerAccount.userId, userId), inArray(brokerAccount.id, ids)));
+    return rows.map((r) => r.id);
+  }
+
+  return { listAccounts, getAccount, listTrades, getTrade, listTags, updateJournal, importTosStatement, listImports, hasSampleData, clearSampleData, ownedAmong };
+}
+
+function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {
+  return {
+    id: r.id,
+    accountId: r.accountId,
+    at: iso(r.at),
+    source: r.source as ImportBatch["source"],
+    fileName: r.fileName ?? undefined,
+    fillsFound: r.fillsFound,
+    fillsAdded: r.fillsAdded,
+    duplicates: r.duplicates,
+    warnings: r.warnings,
+  };
+}
+
+export type UserStore = ReturnType<typeof forUser>;
