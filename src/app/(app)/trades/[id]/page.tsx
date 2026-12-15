@@ -1,0 +1,152 @@
+import { Suspense } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { Page, PageSkeleton } from "@/components/shell/page";
+import { Badge, Card, PnL } from "@/components/ui/display";
+import { Banner } from "@/components/ui/feedback";
+import { getActiveAccount } from "@/lib/session";
+import { getTrade, listTags } from "@/lib/data/store";
+import { displaySymbol, displayZone, fmtDate, fmtPrice, fmtTime, holdTime, zoneLabel } from "@/lib/display";
+import { formatMoney } from "@/lib/format";
+import { NotesCard, PlanCard, TagsCard } from "./journal-panel";
+
+export const metadata = { title: "Trade · Ledgerline" };
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className="text-sm text-fg num">{children}</dd>
+    </div>
+  );
+}
+
+async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { account } = await getActiveAccount();
+  const found = await getTrade(account.id, id);
+  if (!found) notFound();
+  const { trade: t, fills } = found;
+  const tags = await listTags(account.id);
+  const zone = displayZone(account);
+  const cur = account.currency;
+  const mult = fills[0]?.multiplier ?? 1;
+
+  // R multiple: net P&L divided by the money at risk between entry and planned stop.
+  const stop = t.journal.plannedStop;
+  const riskPerUnit = stop != null ? Math.abs(t.avgEntry - stop) : 0;
+  const risk = riskPerUnit * t.maxQty * mult;
+  const r = t.closedAt && risk > 0 ? t.netPnl / risk : null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
+          <Link href="/trades" className="inline-flex items-center gap-1 text-sm text-muted hover:text-fg">
+            <ArrowLeft aria-hidden className="size-4" /> All trades
+          </Link>
+          <h1 className="break-words text-xl text-fg">{displaySymbol(t)}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={t.side === "long" ? "accent" : "neutral"}>{t.side === "long" ? "Long" : "Short"}</Badge>
+            {!t.closedAt ? (
+              <Badge tone="warning">Open</Badge>
+            ) : t.netPnl > 0 ? (
+              <Badge tone="profit">Win</Badge>
+            ) : t.netPnl < 0 ? (
+              <Badge tone="loss">Loss</Badge>
+            ) : (
+              <Badge>Even</Badge>
+            )}
+            {t.closedByExpiry && <Badge tone="outline">Expired</Badge>}
+            {t.sample && <Badge tone="outline">Sample</Badge>}
+            <span className="text-sm text-muted">{fmtDate(t.openedAt, zone)}</span>
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <span className="text-xs text-muted">Net P&L</span>
+          {t.closedAt ? <PnL amount={t.netPnl} currency={cur} size="xl" /> : <span className="text-xl text-subtle">Open</span>}
+          {r != null && (
+            <span className={`text-sm num ${r >= 0 ? "text-profit" : "text-loss"}`}>
+              {r >= 0 ? "+" : "−"}
+              {Math.abs(r).toFixed(2)}R
+            </span>
+          )}
+        </div>
+      </div>
+
+      {!t.closedAt && <Banner tone="warning">This position is still open. P&L appears once it's closed.</Banner>}
+
+      <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card>
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+              <Fact label={`Opened (${zoneLabel(zone)})`}>{fmtTime(t.openedAt, zone)}</Fact>
+              <Fact label={`Closed (${zoneLabel(zone)})`}>{t.closedAt ? fmtTime(t.closedAt, zone) : "—"}</Fact>
+              <Fact label="Held">{holdTime(t)}</Fact>
+              <Fact label="Max size">{t.maxQty}</Fact>
+              <Fact label="Avg entry">{fmtPrice(t.avgEntry, cur)}</Fact>
+              <Fact label="Avg exit">{fmtPrice(t.avgExit, cur)}</Fact>
+              <Fact label="Gross P&L">{t.closedAt ? formatMoney(t.grossPnl, cur, { sign: true }) : "—"}</Fact>
+              <Fact label="Fees">{formatMoney(t.fees, cur)}</Fact>
+            </dl>
+          </Card>
+
+          <Card className="overflow-x-auto p-0 md:p-0">
+            <h2 className="px-4 pt-4 text-lg text-fg md:px-5">Fills</h2>
+            <table className="mt-2 w-full min-w-[36rem] text-sm">
+              <caption className="sr-only">Fills in this trade, oldest first</caption>
+              <thead className="text-left text-xs text-muted">
+                <tr className="border-b border-border">
+                  <th scope="col" className="px-4 py-2 font-medium">Time ({zoneLabel(zone)})</th>
+                  <th scope="col" className="px-4 py-2 font-medium">Side</th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">Qty</th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">Price</th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">Fee</th>
+                  <th scope="col" className="px-4 py-2 font-medium">Order</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fills.map((f) => (
+                  <tr key={f.id} className="border-b border-border last:border-0">
+                    <td className="whitespace-nowrap px-4 py-2 text-muted num">{fmtTime(f.time, zone)}</td>
+                    <td className="px-4 py-2">
+                      <span className={f.side === "buy" ? "text-profit" : "text-loss"}>{f.side === "buy" ? "Buy" : "Sell"}</span>
+                      {f.positionEffect && <span className="text-xs text-subtle"> to {f.positionEffect}</span>}
+                    </td>
+                    <td className="px-4 py-2 text-right num">{f.qty}</td>
+                    <td className="px-4 py-2 text-right num">{fmtPrice(f.price, cur)}</td>
+                    <td className="px-4 py-2 text-right num">{formatMoney(f.fee, cur)}</td>
+                    <td className="px-4 py-2 text-xs text-muted">{f.orderType?.replace("_order", "").toUpperCase() ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+
+          <NotesCard tradeKey={t.journal.tradeKey} initial={t.journal.notes} />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <TagsCard tradeKey={t.journal.tradeKey} initial={t.journal.tags} suggestions={tags} />
+          <PlanCard
+            tradeKey={t.journal.tradeKey}
+            stop={t.journal.plannedStop}
+            target={t.journal.plannedTarget}
+            prefix={cur === "INR" ? "₹" : "$"}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function TradePage({ params }: PageProps<"/trades/[id]">) {
+  return (
+    <Page>
+      <Suspense fallback={<PageSkeleton rows={2} />}>
+        <TradeBody params={params} />
+      </Suspense>
+    </Page>
+  );
+}
