@@ -4,7 +4,8 @@ import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
 import { Badge, Card } from "@/components/ui/display";
 import { Banner, EmptyState } from "@/components/ui/feedback";
 import { getActiveAccount } from "@/lib/session";
-import { listImports } from "@/lib/data/store";
+import { connection, listImports } from "@/lib/data/store";
+import { DeltaConnectedActions, DeltaKeyForm } from "./delta-connect";
 import { fmtDateTime, zoneLabel } from "@/lib/display";
 import { ImportForm } from "./import-form";
 
@@ -14,7 +15,8 @@ async function ImportBody() {
   const { account } = await getActiveAccount();
   const imports = await listImports(account.id);
   const zone = account.timeZone;
-  const csvReady = account.connector === "schwab" || account.connector === "tos_csv";
+  const delta = account.connector === "delta_india";
+  const conn = delta ? await connection(account.id) : undefined;
 
   return (
     <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
@@ -24,26 +26,42 @@ async function ImportBody() {
             <h2 className="text-lg text-fg">Upload a CSV</h2>
             <Badge tone="outline">{account.name}</Badge>
           </div>
-          {csvReady ? (
-            <ImportForm />
-          ) : (
-            <Banner tone="info">
-              CSV upload for {account.name} comes with the Delta connector. For now, switch to your thinkorswim account
-              in the header to upload a statement.
-            </Banner>
-          )}
+          <ImportForm connector={account.connector} />
         </Card>
-        <Card className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
+        <Card className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
             <KeyRound aria-hidden className="size-4 text-muted" />
             <h2 className="text-lg text-fg">Automatic sync</h2>
-            <Badge tone="warning">Coming next</Badge>
+            {delta ? (
+              conn?.connected ? <Badge tone="profit">Connected</Badge> : <Badge tone="outline">Not connected</Badge>
+            ) : (
+              <Badge tone="warning">Coming next</Badge>
+            )}
           </div>
-          <p className="text-sm text-muted">
-            {account.connector === "delta_india"
-              ? "Connect a read-only Delta India API key and new fills arrive every 15 minutes."
-              : "Connect Schwab once and new trades arrive on their own. Schwab asks you to log in again every 7 days."}
-          </p>
+          {!delta && (
+            <p className="text-sm text-muted">Connect Schwab once and new trades arrive on their own. Schwab asks you to log in again every 7 days.</p>
+          )}
+          {delta && !conn?.connected && <DeltaKeyForm />}
+          {delta && conn?.connected && (
+            <>
+              <p className="text-sm text-muted">
+                New fills are fetched when you open Ledgerline (at most every 15 minutes) and on a schedule once it&apos;s online.
+              </p>
+              {conn.lastRun ? (
+                <Banner tone={conn.lastRun.status === "error" ? "danger" : conn.lastRun.error ? "warning" : "info"}>
+                  Last sync {fmtDateTime(conn.lastRun.startedAt, zone)} {zoneLabel(zone)}:{" "}
+                  {conn.lastRun.status === "running"
+                    ? "running…"
+                    : conn.lastRun.status === "error"
+                      ? conn.lastRun.error
+                      : `${conn.lastRun.fillsAdded} new fill${conn.lastRun.fillsAdded === 1 ? "" : "s"}${conn.lastRun.error ? `. ${conn.lastRun.error}` : "."}`}
+                </Banner>
+              ) : (
+                <p className="text-sm text-muted">No sync yet.</p>
+              )}
+              <DeltaConnectedActions />
+            </>
+          )}
         </Card>
       </div>
 

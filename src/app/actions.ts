@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { clearSampleData, getAccount, importTosStatement, updateJournal } from "@/lib/data/store";
+import { clearSampleData, getAccount, importCsvFile, removeBrokerKey, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
   if (!(await getAccount(id))) return;
@@ -31,11 +32,8 @@ export async function importCsv(_prev: ImportState, form: FormData): Promise<Imp
   if (file.size > MAX_BYTES) return { status: "error", message: "That file is over 5 MB. Export a shorter date range." };
   if (!/\.csv$/i.test(file.name)) return { status: "error", message: "That isn't a .csv file." };
   const { account } = await getActiveAccount();
-  if (account.connector !== "schwab" && account.connector !== "tos_csv") {
-    return { status: "error", message: `CSV upload for ${account.name} isn't ready yet. Switch to your thinkorswim account.` };
-  }
   try {
-    const batch = await importTosStatement(account.id, file.name, await file.text());
+    const batch = await importCsvFile(account.id, file.name, await file.text());
     if (batch.fillsFound === 0) {
       return { status: "error", message: batch.warnings[0] ?? "No trades found in that file." };
     }
@@ -86,4 +84,37 @@ export async function signOut() {
 export async function signOutEverywhere() {
   await endSession(true);
   redirect("/login");
+}
+
+/* Delta India API key ------------------------------------------------------ */
+
+export type DeltaKeyState = { status: "idle" } | { status: "error"; message: string } | { status: "saved"; fillsAdded: number; syncError?: string };
+
+export async function saveDeltaKey(_prev: DeltaKeyState, form: FormData): Promise<DeltaKeyState> {
+  const { account } = await getActiveAccount();
+  if (account.connector !== "delta_india") return { status: "error", message: "Switch to your Delta account first." };
+  const apiKey = String(form.get("apiKey") ?? "").trim();
+  const apiSecret = String(form.get("apiSecret") ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(apiKey) || !/^[A-Za-z0-9_-]{8,256}$/.test(apiSecret)) {
+    return { status: "error", message: "Paste the API key and secret exactly as Delta shows them." };
+  }
+  const test = await testDeltaKey({ apiKey, apiSecret });
+  if (!test.ok) return { status: "error", message: test.error };
+  if (!(await setDeltaKey(account.id, { apiKey, apiSecret }))) return { status: "error", message: "Couldn't save the key." };
+  const res = await syncDeltaAccount(account.id);
+  refreshAll();
+  return { status: "saved", fillsAdded: res.fillsAdded, syncError: res.error };
+}
+
+export async function removeDeltaKey() {
+  const { account } = await getActiveAccount();
+  await removeBrokerKey(account.id);
+  refreshAll();
+}
+
+export async function syncNow() {
+  const { account } = await getActiveAccount();
+  // getActiveAccount only returns accounts the signed-in user owns.
+  if (account.connector === "delta_india") await syncDeltaAccount(account.id);
+  refreshAll();
 }

@@ -35,7 +35,7 @@ after(async () => {
 test("second user sees nothing of the first user's data", opts, async () => {
   const A = repo.forUser(a), B = repo.forUser(b);
   const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
-  const batch = await A.importTosStatement(tos.id, "sample.csv", fixture);
+  const batch = await A.importCsvFile(tos.id, "sample.csv", fixture);
   assert.equal(batch.fillsAdded, 5);
 
   const trades = await A.listTrades(tos.id);
@@ -49,7 +49,7 @@ test("second user sees nothing of the first user's data", opts, async () => {
   assert.deepEqual(await B.listTags(tos.id), []);
   assert.equal(await B.updateJournal(trades[0].journal.tradeKey, { notes: "hijack" }), undefined);
   assert.equal(await B.clearSampleData(tos.id), 0);
-  await assert.rejects(B.importTosStatement(tos.id, "x.csv", fixture));
+  await assert.rejects(B.importCsvFile(tos.id, "x.csv", fixture));
   assert.equal((await B.listAccounts()).some((x) => x.id === tos.id), false);
 
   const again = await A.getTrade(tos.id, trades[0].id);
@@ -59,7 +59,7 @@ test("second user sees nothing of the first user's data", opts, async () => {
 test("importing the same file twice adds nothing", opts, async () => {
   const A = repo.forUser(a);
   const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
-  const batch = await A.importTosStatement(tos.id, "sample.csv", fixture);
+  const batch = await A.importCsvFile(tos.id, "sample.csv", fixture);
   assert.equal(batch.fillsAdded, 0);
   assert.equal(batch.duplicates, 5);
 });

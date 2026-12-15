@@ -4,6 +4,7 @@ import { MobileNav } from "@/components/shell/mobile-nav";
 import { AccountSwitcher } from "@/components/shell/account-switcher";
 import { Skeleton } from "@/components/ui/display";
 import { getActiveAccount } from "@/lib/session";
+import { AutoSync } from "@/components/shell/auto-sync";
 
 async function HeaderAccount() {
   const { account, accounts } = await getActiveAccount();
@@ -29,6 +30,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
             <HeaderAccount />
           </Suspense>
         </header>
+        <Suspense fallback={null}>
+          <AutoSync />
+        </Suspense>
         <main id="content" tabIndex={-1} className="flex-1 outline-none">
           {children}
         </main>

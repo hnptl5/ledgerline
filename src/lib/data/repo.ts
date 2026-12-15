@@ -9,8 +9,10 @@ import { getDb, schema } from "../db/client.ts";
 import { groupTrades, tradeKey } from "../domain/grouping.ts";
 import type { BrokerAccount, CashEvent, Fill, ImportBatch, Trade, TradeJournal } from "../domain/types.ts";
 import { parseTosStatement } from "../importers/tos-statement.ts";
+import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
+import { seal } from "../crypto/secrets.ts";
 
-const { brokerAccount, fill, cashEvent, tradeJournal, importBatch } = schema;
+const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun } = schema;
 
 export type JournaledTrade = Trade & { journal: TradeJournal; sample: boolean };
 
@@ -168,43 +170,18 @@ export function forUser(userId: string) {
     return { tradeKey: row.tradeKey, notes: row.notes, tags: row.tags, plannedStop: row.plannedStop ?? undefined, plannedTarget: row.plannedTarget ?? undefined };
   }
 
-  async function importTosStatement(accountId: string, fileName: string, text: string): Promise<ImportBatch> {
+  async function importCsvFile(accountId: string, fileName: string, text: string): Promise<ImportBatch> {
     const account = await getAccount(accountId);
     if (!account) throw new Error("Unknown account");
-    const parsed = parseTosStatement(text, accountId, account.timeZone);
-    const batchId = `imp_${randomUUID()}`;
-    await db.insert(importBatch).values({
-      id: batchId, accountId, source: "csv", fileName: fileName.slice(0, 200),
-      fillsFound: parsed.fills.length, fillsAdded: 0, duplicates: 0, warnings: parsed.warnings,
-    });
-
-    let added = 0;
-    const rows = parsed.fills.map((f) => ({
-      ...f,
-      id: `f_${randomUUID()}`,
-      accountId,
-      option: f.option ?? null,
-      orderId: f.orderId ?? null,
-      positionEffect: f.positionEffect ?? null,
-      orderType: f.orderType ?? null,
-      importId: batchId,
-    }));
-    for (let i = 0; i < rows.length; i += 200) {
-      const res = await db.insert(fill).values(rows.slice(i, i + 200)).onConflictDoNothing({ target: [fill.accountId, fill.brokerFillId] }).returning({ id: fill.id });
-      added += res.length;
+    let parsed: { fills: Omit<Fill, "id">[]; events: Omit<CashEvent, "id">[]; warnings: string[] };
+    if (account.connector === "delta_india") {
+      const d = parseDeltaCsv(text, accountId);
+      parsed = { fills: d.fills, events: [], warnings: d.warnings };
+      if (!looksLikeDeltaCsv(text) && d.fills.length === 0) parsed.warnings = ["This doesn't look like a Delta trade history CSV."];
+    } else {
+      parsed = parseTosStatement(text, accountId, account.timeZone);
     }
-    if (parsed.events.length) {
-      await db
-        .insert(cashEvent)
-        .values(parsed.events.map((e) => ({ ...e, id: `e_${randomUUID()}`, accountId, symbol: e.symbol ?? null, qty: e.qty ?? null })))
-        .onConflictDoNothing({ target: [cashEvent.accountId, cashEvent.brokerEventId] });
-    }
-    const [batch] = await db
-      .update(importBatch)
-      .set({ fillsAdded: added, duplicates: parsed.fills.length - added })
-      .where(eq(importBatch.id, batchId))
-      .returning();
-    return toBatch(batch);
+    return saveFills(accountId, { source: "csv", fileName }, parsed);
   }
 
   async function listImports(accountId: string): Promise<ImportBatch[]> {
@@ -225,6 +202,36 @@ export function forUser(userId: string) {
     return res.length;
   }
 
+  /** Stores a Delta API key encrypted. The plaintext never leaves the server. */
+  async function setDeltaKey(accountId: string, creds: { apiKey: string; apiSecret: string }): Promise<boolean> {
+    const account = await getAccount(accountId);
+    if (!account || account.connector !== "delta_india") return false;
+    const sealed = seal(JSON.stringify(creds), accountId);
+    await db
+      .insert(brokerSecret)
+      .values({ accountId, ...sealed, updatedAt: new Date().toISOString() })
+      .onConflictDoUpdate({ target: brokerSecret.accountId, set: { ...sealed, updatedAt: new Date().toISOString() } });
+    return true;
+  }
+
+  async function removeBrokerKey(accountId: string): Promise<boolean> {
+    if (!(await owns(accountId))) return false;
+    await db.delete(brokerSecret).where(eq(brokerSecret.accountId, accountId));
+    return true;
+  }
+
+  /** Connection status for display. Never returns the key itself. */
+  async function connection(accountId: string): Promise<{ connected: boolean; since?: string; lastRun?: SyncRunView }> {
+    if (!(await owns(accountId))) return { connected: false };
+    const [sec] = await db.select({ updatedAt: brokerSecret.updatedAt }).from(brokerSecret).where(eq(brokerSecret.accountId, accountId)).limit(1);
+    const [run] = await db.select().from(syncRun).where(eq(syncRun.accountId, accountId)).orderBy(desc(syncRun.startedAt)).limit(1);
+    return {
+      connected: !!sec,
+      since: sec ? iso(sec.updatedAt) : undefined,
+      lastRun: run ? { status: run.status as SyncRunView["status"], startedAt: iso(run.startedAt), finishedAt: run.finishedAt ? iso(run.finishedAt) : undefined, fillsAdded: run.fillsAdded, error: run.error ?? undefined } : undefined,
+    };
+  }
+
   /** Accounts of this user among `ids` (used to check bulk requests). */
   async function ownedAmong(ids: string[]): Promise<string[]> {
     if (!ids.length) return [];
@@ -232,7 +239,7 @@ export function forUser(userId: string) {
     return rows.map((r) => r.id);
   }
 
-  return { listAccounts, getAccount, listTrades, getTrade, listTags, updateJournal, importTosStatement, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { listAccounts, getAccount, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {
@@ -250,3 +257,53 @@ function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {
 }
 
 export type UserStore = ReturnType<typeof forUser>;
+
+export interface SyncRunView {
+  status: "running" | "ok" | "error";
+  startedAt: string;
+  finishedAt?: string;
+  fillsAdded: number;
+  error?: string;
+}
+
+/**
+ * Inserts fills and events for an account the caller has already checked, skipping
+ * ones we have (by broker id). The first real fills replace any sample trades.
+ * Used by CSV imports and API syncs alike.
+ */
+export async function saveFills(
+  accountId: string,
+  meta: { source: "csv" | "api"; fileName?: string },
+  parsed: { fills: Omit<Fill, "id">[]; events: Omit<CashEvent, "id">[]; warnings: string[] },
+): Promise<ImportBatch> {
+  const db = getDb();
+  const batchId = `imp_${randomUUID()}`;
+  await db.insert(importBatch).values({
+    id: batchId, accountId, source: meta.source, fileName: meta.fileName?.slice(0, 200) ?? null,
+    fillsFound: parsed.fills.length, fillsAdded: 0, duplicates: 0, warnings: parsed.warnings,
+  });
+  let added = 0;
+  const rows = parsed.fills.map((f) => ({
+    ...f,
+    id: `f_${randomUUID()}`,
+    accountId,
+    option: f.option ?? null,
+    orderId: f.orderId ?? null,
+    positionEffect: f.positionEffect ?? null,
+    orderType: f.orderType ?? null,
+    importId: batchId,
+  }));
+  for (let i = 0; i < rows.length; i += 200) {
+    const res = await db.insert(fill).values(rows.slice(i, i + 200)).onConflictDoNothing({ target: [fill.accountId, fill.brokerFillId] }).returning({ id: fill.id });
+    added += res.length;
+  }
+  if (parsed.events.length) {
+    await db
+      .insert(cashEvent)
+      .values(parsed.events.map((e) => ({ ...e, id: `e_${randomUUID()}`, accountId, symbol: e.symbol ?? null, qty: e.qty ?? null })))
+      .onConflictDoNothing({ target: [cashEvent.accountId, cashEvent.brokerEventId] });
+  }
+  if (added > 0) await db.delete(fill).where(and(eq(fill.accountId, accountId), eq(fill.source, "seed")));
+  const [batch] = await db.update(importBatch).set({ fillsAdded: added, duplicates: parsed.fills.length - added }).where(eq(importBatch.id, batchId)).returning();
+  return toBatch(batch);
+}

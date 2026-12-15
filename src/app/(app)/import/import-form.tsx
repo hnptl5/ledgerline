@@ -7,14 +7,26 @@ import { Button } from "@/components/ui/button";
 import { FileDrop } from "@/components/ui/file-drop";
 import { Banner } from "@/components/ui/feedback";
 
-export function ImportForm() {
+const COPY: Record<string, { label: string; hint: string }> = {
+  delta_india: {
+    label: "Drop your Delta India trade history CSV here, or click to choose",
+    hint: "On Delta India: Transaction Log → Trade History → download. Fill IDs match the API, so nothing is counted twice.",
+  },
+  default: {
+    label: "Drop your thinkorswim Account Statement CSV here, or click to choose",
+    hint: "In thinkorswim: Monitor → Account Statement → export. We read the trades, fees and expirations; nothing else.",
+  },
+};
+
+export function ImportForm({ connector }: { connector: string }) {
+  const copy = COPY[connector] ?? COPY.default;
   const [state, action, pending] = useActionState<ImportState, FormData>(importCsv, { status: "idle" });
   return (
     <form action={action} className="flex flex-col gap-4">
       <FileDrop
         name="file"
-        label="Drop your thinkorswim Account Statement CSV here, or click to choose"
-        hint="In thinkorswim: Monitor → Account Statement → export. We read the trades, fees and expirations; nothing else."
+        label={copy.label}
+        hint={copy.hint}
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" loading={pending}>

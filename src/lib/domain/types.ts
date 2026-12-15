@@ -46,7 +46,7 @@ export interface Fill {
   price: number;
   /** Units of underlying per 1 qty: 100 for US options, 0.001 for BTCUSD. */
   multiplier: number;
-  fee: number; // always positive, account currency
+  fee: number; // account currency; positive = paid, negative = rebate received
   /** "open" / "close" if the broker says so (thinkorswim does). */
   positionEffect?: "open" | "close";
   orderType?: string;

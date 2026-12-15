@@ -1,0 +1,129 @@
+/*
+ * Delta India sync: pulls fills (and funding payments) with the account's
+ * encrypted read-only key and saves the new ones. Called by "Sync now", by the
+ * stale check when you open the app, and by the cron route.
+ * Callers that act for a signed-in user must check ownership first.
+ */
+import { randomUUID } from "node:crypto";
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { getDb, schema } from "../../db/client.ts";
+import { open } from "../../crypto/secrets.ts";
+import { saveFills } from "../../data/repo.ts";
+import type { Currency } from "../../domain/types.ts";
+import { DeltaError, deltaGet, deltaGetAll, type DeltaCreds } from "./client.ts";
+import { currencyProblem, mapFill, mapFunding, type DeltaApiFill, type DeltaApiTx } from "./mapping.ts";
+
+const { brokerAccount, brokerSecret, fill, syncRun } = schema;
+
+export const HISTORY_DAYS = 90; // first sync goes back ~3 months
+export const STALE_MINUTES = 15;
+const OVERLAP_MS = 2 * 86_400_000; // re-read the last 2 days in case fills arrived late
+
+type Opts = { fetch?: typeof fetch; now?: () => number };
+
+async function loadCreds(accountId: string): Promise<DeltaCreds | null> {
+  const [s] = await getDb().select().from(brokerSecret).where(eq(brokerSecret.accountId, accountId)).limit(1);
+  if (!s) return null;
+  return JSON.parse(open({ keyVersion: s.keyVersion, iv: s.iv, ciphertext: s.ciphertext, tag: s.tag }, accountId)) as DeltaCreds;
+}
+
+/** Checks a key before saving it: can it read balances and fills? */
+export async function testDeltaKey(creds: DeltaCreds, opts: Opts = {}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await deltaGet("/v2/wallet/balances", {}, creds, opts);
+    await deltaGet("/v2/fills", { page_size: 1 }, creds, opts);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof DeltaError ? err.message : "Couldn't reach Delta. Try again in a minute." };
+  }
+}
+
+export async function syncDeltaAccount(accountId: string, opts: Opts = {}): Promise<{ status: "ok" | "error"; fillsAdded: number; error?: string }> {
+  const db = getDb();
+  const now = opts.now?.() ?? Date.now();
+  const [account] = await db.select().from(brokerAccount).where(eq(brokerAccount.id, accountId)).limit(1);
+  if (!account || account.connector !== "delta_india") return { status: "error", fillsAdded: 0, error: "Not a Delta account." };
+
+  const runId = `sync_${randomUUID()}`;
+  await db.insert(syncRun).values({ id: runId, accountId, status: "running" });
+  const finish = async (status: "ok" | "error", fillsAdded: number, error?: string) => {
+    await db.update(syncRun).set({ status, fillsAdded, error: error ?? null, finishedAt: new Date().toISOString() }).where(eq(syncRun.id, runId));
+    return { status, fillsAdded, error };
+  };
+
+  try {
+    const creds = await loadCreds(accountId);
+    if (!creds) return finish("error", 0, "No API key saved.");
+
+    const [last] = await db
+      .select({ t: sql<string>`max(${fill.time})` })
+      .from(fill)
+      .where(and(eq(fill.accountId, accountId), ne(fill.source, "seed")));
+    const from = last?.t ? new Date(last.t).getTime() - OVERLAP_MS : now - HISTORY_DAYS * 86_400_000;
+    const window = { start_time: Math.floor(from) * 1000, end_time: Math.floor(now) * 1000, page_size: 50 }; // microseconds
+
+    const fillsRes = await deltaGetAll<DeltaApiFill>("/v2/fills", window, creds, opts);
+    const problem = currencyProblem(fillsRes.items, account.currency as Currency);
+    if (problem) return finish("error", 0, problem);
+
+    const warnings: string[] = [];
+    if (!fillsRes.complete) warnings.push("More fills than one sync reads; the next sync continues.");
+
+    let funding: DeltaApiTx[] = [];
+    try {
+      const tx = await deltaGetAll<DeltaApiTx>("/v2/wallet/transactions", { ...window, transaction_types: "funding" }, creds, opts);
+      funding = tx.items.filter((t) => t.transaction_type === "funding" && (t.asset_symbol == null || String(t.asset_symbol) === account.currency || typeof t.asset_symbol === "number"));
+    } catch (err) {
+      warnings.push(`Funding payments not read: ${err instanceof DeltaError ? err.message : "error"}`);
+    }
+
+    const mapped = fillsRes.items.map((f) => mapFill(f, accountId));
+    const ids = mapped.map((f) => f.brokerFillId);
+    const have = new Set<string>();
+    for (let i = 0; i < ids.length; i += 500) {
+      const rows = await db.select({ id: fill.brokerFillId }).from(fill).where(and(eq(fill.accountId, accountId), inArray(fill.brokerFillId, ids.slice(i, i + 500))));
+      rows.forEach((r) => have.add(r.id));
+    }
+    const fresh = mapped.filter((f) => !have.has(f.brokerFillId));
+    const events = funding.map((t) => mapFunding(t, accountId));
+
+    let added = 0;
+    if (fresh.length || events.length) {
+      const batch = await saveFills(accountId, { source: "api" }, { fills: fresh, events, warnings });
+      added = batch.fillsAdded;
+    }
+    return finish("ok", added, warnings.length ? warnings.join(" ") : undefined);
+  } catch (err) {
+    const msg = err instanceof DeltaError ? err.message : "Sync failed. It will be tried again.";
+    if (!(err instanceof DeltaError)) console.error("delta sync failed", accountId, err instanceof Error ? err.message : "unknown");
+    return finish("error", 0, msg);
+  }
+}
+
+/** Delta accounts with a saved key whose last sync is older than `minutes` (and not running right now). */
+async function staleAccounts(minutes: number, userId?: string): Promise<string[]> {
+  const db = getDb();
+  const rows = await db
+    .select({ id: brokerAccount.id })
+    .from(brokerAccount)
+    .innerJoin(brokerSecret, eq(brokerSecret.accountId, brokerAccount.id))
+    .where(userId ? and(eq(brokerAccount.connector, "delta_india"), eq(brokerAccount.userId, userId)) : eq(brokerAccount.connector, "delta_india"));
+  const out: string[] = [];
+  const cutoff = new Date(Date.now() - minutes * 60_000).toISOString();
+  for (const { id } of rows) {
+    const [recent] = await db
+      .select({ id: syncRun.id })
+      .from(syncRun)
+      .where(and(eq(syncRun.accountId, id), gt(syncRun.startedAt, cutoff)))
+      .orderBy(desc(syncRun.startedAt))
+      .limit(1);
+    if (!recent) out.push(id);
+  }
+  return out;
+}
+
+export async function syncStale(opts: { userId?: string; minutes?: number } = {}): Promise<number> {
+  const ids = await staleAccounts(opts.minutes ?? STALE_MINUTES, opts.userId);
+  for (const id of ids) await syncDeltaAccount(id);
+  return ids.length;
+}
