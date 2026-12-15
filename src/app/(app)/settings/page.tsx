@@ -55,11 +55,11 @@ async function SettingsBody() {
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <form action={signOut}>
-            <button type="submit" className={buttonClasses("secondary", "md")}>Sign out</button>
+          <form suppressHydrationWarning action={signOut}>
+            <button suppressHydrationWarning type="submit" className={buttonClasses("secondary", "md")}>Sign out</button>
           </form>
-          <form action={signOutEverywhere}>
-            <button type="submit" className={buttonClasses("ghost", "md")}>Sign out on every device</button>
+          <form suppressHydrationWarning action={signOutEverywhere}>
+            <button suppressHydrationWarning type="submit" className={buttonClasses("ghost", "md")}>Sign out on every device</button>
           </form>
         </div>
       </Card>

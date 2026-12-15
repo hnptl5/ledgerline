@@ -9,7 +9,7 @@ import { setupOwner, signIn, type AuthState } from "./actions";
 export function LoginForm({ mode }: { mode: "setup" | "signin" }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(mode === "setup" ? setupOwner : signIn, {});
   return (
-    <form action={action} className="flex flex-col gap-4" noValidate={false}>
+    <form suppressHydrationWarning action={action} className="flex flex-col gap-4">
       <Input label="Email" name="email" type="email" autoComplete="email" required defaultValue={state.email} />
       <Input
         label="Password"

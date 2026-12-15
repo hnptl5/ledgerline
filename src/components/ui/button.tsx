@@ -40,7 +40,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   return (
-    <button
+    <button suppressHydrationWarning
       ref={ref}
       type={type}
       disabled={disabled || loading}

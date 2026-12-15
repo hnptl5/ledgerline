@@ -28,7 +28,7 @@ export function FileDrop({
   }
 
   return (
-    <label
+    <label suppressHydrationWarning
       htmlFor={id}
       onDragOver={(e: DragEvent) => {
         e.preventDefault();
@@ -50,7 +50,7 @@ export function FileDrop({
       <FileUp aria-hidden className={cn("size-6", over ? "text-accent" : "text-muted")} />
       <span className="break-all text-sm font-semibold text-fg">{chosen ?? label}</span>
       {hint && <span className="text-xs text-muted">{hint}</span>}
-      <input
+      <input suppressHydrationWarning
         ref={input}
         id={id}
         name={name}

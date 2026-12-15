@@ -131,7 +131,7 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
         </Banner>
       )}
 
-      <form method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_auto]" aria-label="Filter trades">
+      <form suppressHydrationWarning method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_auto]" aria-label="Filter trades">
         <div className="col-span-2 md:col-span-1">
           <Input label="Symbol" name="q" defaultValue={filter.symbol} placeholder="SPY, BTCUSD…" />
         </div>

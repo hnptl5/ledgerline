@@ -35,7 +35,7 @@ export function NotesCard({ tradeKey, initial }: { tradeKey: string; initial: st
 
   return (
     <Card>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form suppressHydrationWarning onSubmit={submit} className="flex flex-col gap-3">
         <h2 className="text-lg text-fg">Notes</h2>
         <Textarea
           label="What happened, and what would you do differently?"
@@ -121,7 +121,7 @@ export function TagsCard({ tradeKey, initial, suggestions }: { tradeKey: string;
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-subtle">Used before:</span>
           {unused.map((s) => (
-            <button
+            <button suppressHydrationWarning
               key={s}
               type="button"
               onClick={() => commit([...tags, s])}
@@ -175,7 +175,7 @@ export function PlanCard({
 
   return (
     <Card>
-      <form onSubmit={submit} onChange={() => setSaved(false)} className="flex flex-col gap-3" noValidate>
+      <form suppressHydrationWarning onSubmit={submit} onChange={() => setSaved(false)} className="flex flex-col gap-3" noValidate>
         <div>
           <h2 className="text-lg text-fg">Plan</h2>
           <p className="text-sm text-muted">Your planned stop turns P&L into an R multiple.</p>

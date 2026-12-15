@@ -26,7 +26,7 @@ export function Field({ label, hint, error, children }: FieldProps) {
   const describedBy = [hintId, errId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs text-muted">
+      <label suppressHydrationWarning htmlFor={id} className="text-xs text-muted">
         {label}
       </label>
       {children({ id, describedBy, invalid: !!error })}
@@ -58,7 +58,7 @@ export function Input({ label, hint, error, prefix, suffix, className, ...rest }
       {({ id, describedBy, invalid }) => (
         <div className="relative flex items-center">
           {prefix && <span className="pointer-events-none absolute left-3 text-subtle num">{prefix}</span>}
-          <input
+          <input suppressHydrationWarning
             id={id}
             aria-describedby={describedBy}
             aria-invalid={invalid || undefined}
@@ -78,7 +78,7 @@ export function Textarea({ label, hint, error, className, ...rest }: TextareaPro
   return (
     <Field label={label} hint={hint} error={error}>
       {({ id, describedBy, invalid }) => (
-        <textarea
+        <textarea suppressHydrationWarning
           id={id}
           aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
@@ -103,7 +103,7 @@ export function Select({ label, hint, error, options, className, ...rest }: Sele
     <Field label={label} hint={hint} error={error}>
       {({ id, describedBy, invalid }) => (
         <div className="relative">
-          <select
+          <select suppressHydrationWarning
             id={id}
             aria-describedby={describedBy}
             aria-invalid={invalid || undefined}
@@ -149,7 +149,7 @@ export function Checkbox({ label, ...rest }: CheckboxProps) {
           {rest.checked === "indeterminate" ? <Minus className="size-3.5" /> : <Check className="size-3.5" />}
         </RCheckbox.Indicator>
       </RCheckbox.Root>
-      <label htmlFor={id} className="text-sm text-fg select-none">
+      <label suppressHydrationWarning htmlFor={id} className="text-sm text-fg select-none">
         {label}
       </label>
     </div>
@@ -183,7 +183,7 @@ export function Switch({ label, ...rest }: SwitchProps) {
           )}
         />
       </RSwitch.Root>
-      <label htmlFor={id} className="text-sm text-fg select-none">
+      <label suppressHydrationWarning htmlFor={id} className="text-sm text-fg select-none">
         {label}
       </label>
     </div>

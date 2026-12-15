@@ -22,7 +22,7 @@ export function ImportForm({ connector }: { connector: string }) {
   const copy = COPY[connector] ?? COPY.default;
   const [state, action, pending] = useActionState<ImportState, FormData>(importCsv, { status: "idle" });
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form suppressHydrationWarning action={action} className="flex flex-col gap-4">
       <FileDrop
         name="file"
         label={copy.label}

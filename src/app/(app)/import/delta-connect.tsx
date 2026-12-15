@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/form";
 export function DeltaKeyForm() {
   const [state, action, pending] = useActionState<DeltaKeyState, FormData>(saveDeltaKey, { status: "idle" });
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form suppressHydrationWarning action={action} className="flex flex-col gap-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
         <li>On Delta India, open Account → API Keys → Create new key.</li>
         <li>
