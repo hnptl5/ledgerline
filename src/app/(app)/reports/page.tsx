@@ -9,7 +9,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { getActiveAccount } from "@/lib/session";
 import { listPlaybooks, listTrades } from "@/lib/data/store";
 import { computeStats } from "@/lib/domain/stats";
-import { byDte, byHold, byHour, byPlaybook, bySide, bySymbol, byTag, byWeekday } from "@/lib/domain/reports";
+import { byDte, byHold, byHour, byMistake, byPlaybook, bySide, bySymbol, byTag, byWeekday } from "@/lib/domain/reports";
 import { displayZone, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { Breakdown } from "./breakdown";
@@ -83,6 +83,14 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
           rows={trades.some((t) => t.journal.playbookId) ? byPlaybook(trades, new Map(playbooks.map((p) => [p.id, p.name]))) : []}
           currency={cur}
           empty="No trades linked to a playbook in this range. Pick a setup on a trade's page to compare them here."
+        />
+        <Breakdown
+          title="Mistakes"
+          group="Mistake"
+          rows={trades.some((t) => t.journal.mistakes.length) ? byMistake(trades) : []}
+          currency={cur}
+          note="Costliest first; a trade can count twice"
+          empty="No mistakes logged in this range. Add them on a trade's page or in bulk from Trades."
         />
         <Breakdown title="By symbol" group="Symbol" rows={bySymbol(trades)} currency={cur} note="Most traded first" />
         <Breakdown title="Long vs short" group="Side" rows={bySide(trades)} currency={cur} />

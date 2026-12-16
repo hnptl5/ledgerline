@@ -107,6 +107,7 @@ export const tradeJournal = pgTable(
     plannedTarget: num("planned_target"),
     playbookId: text("playbook_id"),
     playbookChecks: text("playbook_checks").array().notNull().default([]),
+    mistakes: text("mistakes").array().notNull().default([]),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.accountId, t.tradeKey] })],

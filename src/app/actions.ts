@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { addRule, archivePlaybook, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { addRule, archivePlaybook, bulkUpdate, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
 import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
@@ -193,4 +193,42 @@ export async function setTradePlaybook(key: string, playbookId: string | null, c
   const j = await updateJournal(key, { playbookId: playbookId || undefined, playbookChecks: playbookId ? checks.map(String) : [] });
   refreshAll();
   return { ok: !!j };
+}
+
+/* Trade list ------------------------------------------------------------- */
+
+export async function saveMistakes(key: string, mistakes: string[]) {
+  const clean = [...new Set(mistakes.map((m) => String(m).trim().replace(/\s+/g, " ").slice(0, 60)).filter(Boolean))].slice(0, 30);
+  await updateJournal(key, { mistakes: clean });
+  refreshAll();
+}
+
+export type BulkState = { status: "idle" } | { status: "done"; message: string } | { status: "error"; message: string };
+
+/** One change to every selected trade (checkboxes named "key"). */
+export async function bulkEdit(_prev: BulkState, form: FormData): Promise<BulkState> {
+  const keys = form.getAll("key").map(String);
+  const op = String(form.get("op") ?? "");
+  if (!keys.length) return { status: "error", message: "Select at least one trade first." };
+  let n = 0;
+  if (op === "tag") {
+    const tag = String(form.get("tag") ?? "").trim();
+    if (!tag) return { status: "error", message: "Type the tag to add." };
+    n = await bulkUpdate(keys, { addTag: tag });
+  } else if (op === "mistake") {
+    const m = String(form.get("mistake") ?? "").trim();
+    if (!m) return { status: "error", message: "Choose or type the mistake to add." };
+    n = await bulkUpdate(keys, { addMistake: m });
+  } else if (op === "playbook") {
+    const id = String(form.get("playbook") ?? "");
+    n = await bulkUpdate(keys, { playbookId: id === "none" || !id ? null : id });
+  } else {
+    return { status: "error", message: "Pick an action." };
+  }
+  refreshAll();
+  const skipped = keys.length - n;
+  return {
+    status: "done",
+    message: `Updated ${n} trade${n === 1 ? "" : "s"}${skipped ? `; ${skipped} already had it` : ""}.`,
+  };
 }

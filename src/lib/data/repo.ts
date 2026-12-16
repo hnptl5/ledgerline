@@ -4,7 +4,7 @@
  * No Next.js imports, so tests can call forUser() with any user.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { getDb, schema } from "../db/client.ts";
 import { attachFunding, groupTrades, tradeKey } from "../domain/grouping.ts";
 import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type Playbook, type TradeJournal, type TradingRule } from "../domain/types.ts";
@@ -28,6 +28,10 @@ export interface TradeFilter {
   symbol?: string;
   result?: "win" | "loss" | "open";
   tag?: string;
+  side?: "long" | "short";
+  /** A playbook id, or "none" for trades without one. */
+  playbook?: string;
+  mistake?: string;
 }
 
 type FillRow = typeof fill.$inferSelect;
@@ -91,11 +95,12 @@ function toJournal(j: typeof tradeJournal.$inferSelect): TradeJournal {
     plannedTarget: j.plannedTarget ?? undefined,
     playbookId: j.playbookId ?? undefined,
     playbookChecks: j.playbookChecks,
+    mistakes: j.mistakes,
   };
 }
 
 function emptyJournal(key: string): TradeJournal {
-  return { tradeKey: key, notes: "", tags: [], playbookChecks: [] };
+  return { tradeKey: key, notes: "", tags: [], playbookChecks: [], mistakes: [] };
 }
 
 /** Trade keys look like `accountId|symbol|openedAt`. */
@@ -156,6 +161,9 @@ export function forUser(userId: string) {
       if (filter.result === "win" && !(t.closedAt && t.netPnl > 0)) return false;
       if (filter.result === "loss" && !(t.closedAt && t.netPnl < 0)) return false;
       if (filter.tag && !t.journal.tags.includes(filter.tag)) return false;
+      if (filter.side && t.side !== filter.side) return false;
+      if (filter.playbook === "none" ? t.journal.playbookId : filter.playbook && t.journal.playbookId !== filter.playbook) return false;
+      if (filter.mistake && !t.journal.mistakes.includes(filter.mistake)) return false;
       return true;
     });
   }
@@ -173,9 +181,79 @@ export function forUser(userId: string) {
     return [...new Set(trades.flatMap((t) => t.journal.tags))].sort((a, b) => a.localeCompare(b));
   }
 
+  async function listMistakes(accountId: string): Promise<string[]> {
+    const { trades } = await tradesFor(accountId);
+    return [...new Set(trades.flatMap((t) => t.journal.mistakes))].sort((a, b) => a.localeCompare(b));
+  }
+
+  /**
+   * One change applied to many trades. Keys from accounts the user doesn't own
+   * are skipped. Returns how many trades were changed.
+   */
+  async function bulkUpdate(
+    keys: string[],
+    change: { addTag?: string } | { addMistake?: string } | { playbookId: string | null },
+  ): Promise<number> {
+    const unique = [...new Set(keys)].slice(0, 1000);
+    let pb: Playbook | undefined;
+    if ("playbookId" in change && change.playbookId) {
+      pb = await getPlaybook(change.playbookId);
+      if (!pb) return 0;
+    }
+    const label = (s: string | undefined) => (s ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+    const accounts = [...new Set(unique.map(accountIdFromKey))];
+    const mine = new Set((await Promise.all(accounts.map(async (a) => ((await owns(a)) ? a : null)))).filter((a): a is string => !!a));
+    const keysOk = unique.filter((k) => mine.has(accountIdFromKey(k)));
+    if (!keysOk.length) return 0;
+    const existing = new Map(
+      (await db.select().from(tradeJournal).where(and(inArray(tradeJournal.accountId, [...mine]), inArray(tradeJournal.tradeKey, keysOk)))).map((r) => [
+        r.tradeKey,
+        toJournal(r),
+      ]),
+    );
+    const now = new Date().toISOString();
+    const rows: (typeof tradeJournal.$inferInsert)[] = [];
+    for (const key of keysOk) {
+      const j = existing.get(key) ?? emptyJournal(key);
+      let { tags, mistakes, playbookChecks } = j;
+      let playbookId = j.playbookId ?? null;
+      if ("addTag" in change) {
+        const t = label(change.addTag);
+        if (!t || tags.includes(t)) continue;
+        tags = [...tags, t].slice(0, 30);
+      } else if ("addMistake" in change) {
+        const m = label(change.addMistake);
+        if (!m || mistakes.includes(m)) continue;
+        mistakes = [...mistakes, m].slice(0, 30);
+      } else {
+        if (playbookId === (pb?.id ?? null)) continue;
+        playbookId = pb?.id ?? null;
+        playbookChecks = [];
+      }
+      rows.push({ accountId: accountIdFromKey(key), tradeKey: key, notes: j.notes, tags, mistakes, playbookId, playbookChecks, updatedAt: now });
+    }
+    if (!rows.length) return 0;
+    // Each row carries the trade's full tags/mistakes/playbook, so taking the new values is safe.
+    await db
+      .insert(tradeJournal)
+      .values(rows)
+      .onConflictDoUpdate({
+        target: [tradeJournal.accountId, tradeJournal.tradeKey],
+        set: {
+          tags: sql`excluded.tags`,
+          mistakes: sql`excluded.mistakes`,
+          playbookId: sql`excluded.playbook_id`,
+          playbookChecks: sql`excluded.playbook_checks`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+      });
+    const n = rows.length;
+    return n;
+  }
+
   async function updateJournal(
     key: string,
-    patch: Partial<Pick<TradeJournal, "notes" | "tags" | "plannedStop" | "plannedTarget" | "playbookId" | "playbookChecks">>,
+    patch: Partial<Pick<TradeJournal, "notes" | "tags" | "plannedStop" | "plannedTarget" | "playbookId" | "playbookChecks" | "mistakes">>,
   ): Promise<TradeJournal | undefined> {
     const accountId = accountIdFromKey(key);
     if (!(await owns(accountId))) return undefined;
@@ -188,6 +266,7 @@ export function forUser(userId: string) {
     const set: Partial<typeof tradeJournal.$inferInsert> = { updatedAt: new Date().toISOString() };
     if (patch.notes !== undefined) set.notes = patch.notes;
     if (patch.tags !== undefined) set.tags = patch.tags;
+    if (patch.mistakes !== undefined) set.mistakes = patch.mistakes;
     if ("plannedStop" in patch) set.plannedStop = patch.plannedStop ?? null;
     if ("plannedTarget" in patch) set.plannedTarget = patch.plannedTarget ?? null;
     if ("playbookId" in patch) {
@@ -412,7 +491,7 @@ export function forUser(userId: string) {
     return r.length > 0;
   }
 
-  return { listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {

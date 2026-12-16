@@ -150,3 +150,34 @@ test("playbooks: owner only, criteria keep ids, trades link only to own playbook
   assert.deepEqual((await A.listPlaybooks(true)).map((p) => p.name).sort(), ["ORB"]);
   assert.deepEqual((await B.listPlaybooks(true)).map((p) => p.name), ["B's setup"]);
 });
+
+test("bulk tag, mistake and playbook; filters by side, playbook and mistake; other users can't", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
+  const trades = await A.listTrades(tos.id);
+  const keys = trades.map((t) => t.journal.tradeKey);
+  assert.ok(keys.length >= 2);
+
+  assert.equal(await A.bulkUpdate(keys, { addTag: "  bulk  tag " }), keys.length);
+  assert.equal(await A.bulkUpdate(keys, { addTag: "bulk tag" }), 0, "already tagged: nothing to change");
+  const tagged = await A.listTrades(tos.id, { tag: "bulk tag" });
+  assert.equal(tagged.length, keys.length);
+  assert.ok(tagged.some((t) => t.journal.notes === "mine"), "bulk keeps existing notes");
+
+  assert.equal(await A.bulkUpdate([keys[0]], { addMistake: "Chased the entry" }), 1);
+  assert.deepEqual((await A.listTrades(tos.id, { mistake: "Chased the entry" })).map((t) => t.journal.tradeKey), [keys[0]]);
+  assert.deepEqual(await A.listMistakes(tos.id), ["Chased the entry"]);
+
+  const pb = (await A.createPlaybook({ name: "Bulk setup", description: "", criteria: [] }))!;
+  assert.equal(await A.bulkUpdate(keys.slice(0, 2), { playbookId: pb.id }), 2);
+  assert.equal((await A.listTrades(tos.id, { playbook: pb.id })).length, 2);
+  assert.equal((await A.listTrades(tos.id, { playbook: "none" })).length, keys.length - 2);
+  assert.equal(await A.bulkUpdate(keys.slice(0, 1), { playbookId: null }), 1);
+
+  const side = trades[0].side;
+  assert.ok((await A.listTrades(tos.id, { side })).every((t) => t.side === side));
+
+  assert.equal(await B.bulkUpdate(keys, { addTag: "intruder" }), 0, "other user changes nothing");
+  assert.equal((await A.listTrades(tos.id, { tag: "intruder" })).length, 0);
+  assert.equal(await A.bulkUpdate(keys, { playbookId: (await B.createPlaybook({ name: "theirs", description: "", criteria: [] }))!.id }), 0);
+});

@@ -91,7 +91,7 @@ export function TagsCard({ tradeKey, initial, suggestions }: { tradeKey: string;
         {pending && <span className="text-xs text-subtle">Saving…</span>}
       </div>
       <div className="flex flex-wrap gap-1.5" aria-live="polite">
-        {tags.length === 0 && <p className="text-sm text-subtle">No tags yet. Tag the setup, mistakes or market conditions.</p>}
+        {tags.length === 0 && <p className="text-sm text-subtle">No tags yet. Tag the setup, market conditions or anything you want to compare later.</p>}
         {tags.map((t) => (
           <Tag key={t} name={t} onRemove={() => commit(tags.filter((x) => x !== t))} />
         ))}

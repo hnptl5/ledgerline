@@ -145,3 +145,9 @@ export function byAdherence<T extends WithPlaybook>(ts: T[], criteria: { id: str
     return { key: String(i), label: ADHERENCE[i] };
   }, "key");
 }
+
+/** What each mistake cost; a trade with two mistakes counts in both. Clean trades last. */
+export function byMistake<T extends Trade & { journal: { mistakes: string[] } }>(ts: T[]) {
+  const rows = rollup(ts, (t) => (t.journal.mistakes.length ? t.journal.mistakes.map((m) => ({ key: m, label: m })) : { key: "￿", label: "No mistakes logged" }));
+  return [...rows.filter((r) => r.key !== "￿").sort((a, b) => a.net - b.net), ...rows.filter((r) => r.key === "￿")];
+}

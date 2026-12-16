@@ -102,7 +102,22 @@ export interface TradeJournal {
   playbookId?: string;
   /** Ids of the playbook's criteria this trade met. */
   playbookChecks: string[];
+  mistakes: string[];
 }
+
+/** Offered on every trade; the user can add their own. */
+export const COMMON_MISTAKES = [
+  "Chased the entry",
+  "No stop",
+  "Moved my stop",
+  "Position too big",
+  "Exited too early",
+  "Held a loser too long",
+  "Revenge trade",
+  "FOMO",
+  "Overtraded",
+  "Not in my plan",
+] as const;
 
 export interface Playbook {
   id: string;

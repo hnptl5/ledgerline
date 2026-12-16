@@ -7,7 +7,8 @@ import { Banner, EmptyState } from "@/components/ui/feedback";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
 import { getActiveAccount } from "@/lib/session";
-import { listTrades, type TradeFilter, type JournaledTrade } from "@/lib/data/store";
+import { listMistakes, listPlaybooks, listTags, listTrades, type TradeFilter, type JournaledTrade } from "@/lib/data/store";
+import { BULK_FORM, BulkBar, SelectAll } from "./bulk-bar";
 import { displaySymbol, displayZone, fmtDateTime, fmtPrice, holdTime, zoneLabel } from "@/lib/display";
 import type { BrokerAccount } from "@/lib/domain/types";
 
@@ -37,6 +38,9 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
           <caption className="sr-only">Trades for {account.name}, newest first</caption>
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-border">
+              <th scope="col" className="w-10 py-3 pl-4">
+                <SelectAll />
+              </th>
               <th scope="col" className="px-4 py-3 font-medium">Opened ({zoneLabel(zone)})</th>
               <th scope="col" className="px-4 py-3 font-medium">Symbol</th>
               <th scope="col" className="px-4 py-3 font-medium">Side</th>
@@ -51,7 +55,18 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
           </thead>
           <tbody>
             {trades.map((t) => (
-              <tr key={t.id} className="border-b border-border last:border-0 hover:bg-surface-raised">
+              <tr key={t.id} className="border-b border-border last:border-0 hover:bg-surface-raised has-[:checked]:bg-surface-raised">
+                <td className="py-3 pl-4">
+                  <input
+                    suppressHydrationWarning
+                    type="checkbox"
+                    form={BULK_FORM}
+                    name="key"
+                    value={t.journal.tradeKey}
+                    aria-label={`Select ${displaySymbol(t)}, opened ${fmtDateTime(t.openedAt, zone)}`}
+                    className="size-4 accent-accent"
+                  />
+                </td>
                 <td className="whitespace-nowrap px-4 py-3 text-muted num">{fmtDateTime(t.openedAt, zone)}</td>
                 <td className="max-w-56 px-4 py-3">
                   <Link href={`/trades/${t.id}`} className="block truncate font-semibold text-fg hover:text-accent" title={t.symbol}>
@@ -75,6 +90,11 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
                       <Tag key={tag} name={tag} />
                     ))}
                     {t.journal.tags.length > 2 && <span className="text-xs text-subtle">+{t.journal.tags.length - 2}</span>}
+                    {t.journal.mistakes.length > 0 && (
+                      <Badge tone="loss">
+                        {t.journal.mistakes.length} mistake{t.journal.mistakes.length === 1 ? "" : "s"}
+                      </Badge>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -116,10 +136,18 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
     from: one(sp.from),
     to: one(sp.to),
     tag: one(sp.tag),
+    side: (["long", "short"] as const).find((s) => s === one(sp.side)),
+    playbook: one(sp.playbook),
+    mistake: one(sp.mistake),
   };
   const filtered = Object.values(filter).some(Boolean);
   const { account } = await getActiveAccount();
-  const trades = await listTrades(account.id, filter);
+  const [trades, playbooks, tags, mistakes] = await Promise.all([
+    listTrades(account.id, filter),
+    listPlaybooks(),
+    listTags(account.id),
+    listMistakes(account.id),
+  ]);
   const all = filtered ? await listTrades(account.id) : trades;
   const sample = all.length > 0 && all.every((t) => t.sample);
 
@@ -131,7 +159,7 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
         </Banner>
       )}
 
-      <form suppressHydrationWarning method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_auto]" aria-label="Filter trades">
+      <form suppressHydrationWarning method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-4" aria-label="Filter trades">
         <div className="col-span-2 md:col-span-1">
           <Input label="Symbol" name="q" defaultValue={filter.symbol} placeholder="SPY, BTCUSD…" />
         </div>
@@ -146,9 +174,41 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
             { value: "open", label: "Open" },
           ]}
         />
+        <Select
+          label="Side"
+          name="side"
+          defaultValue={filter.side ?? ""}
+          options={[
+            { value: "", label: "Both" },
+            { value: "long", label: "Long" },
+            { value: "short", label: "Short" },
+          ]}
+        />
+        <Select
+          label="Playbook"
+          name="playbook"
+          defaultValue={filter.playbook ?? ""}
+          options={[
+            { value: "", label: "Any" },
+            { value: "none", label: "No playbook" },
+            ...playbooks.map((p) => ({ value: p.id, label: p.name })),
+          ]}
+        />
+        <Select
+          label="Tag"
+          name="tag"
+          defaultValue={filter.tag ?? ""}
+          options={[{ value: "", label: "Any" }, ...tags.map((t) => ({ value: t, label: t }))]}
+        />
+        <Select
+          label="Mistake"
+          name="mistake"
+          defaultValue={filter.mistake ?? ""}
+          options={[{ value: "", label: "Any" }, ...mistakes.map((m) => ({ value: m, label: m }))]}
+        />
         <Input label="From" name="from" type="date" defaultValue={filter.from} />
         <Input label="To" name="to" type="date" defaultValue={filter.to} />
-        <div className="col-span-2 flex gap-2 md:col-span-1">
+        <div className="col-span-2 flex gap-2 md:col-span-4">
           <Button type="submit" variant="secondary">Apply</Button>
           {filtered && (
             <Link href="/trades" className="inline-flex h-10 items-center rounded-md px-3 text-sm text-muted hover:text-fg">
@@ -182,7 +242,10 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
           )}
         </Card>
       ) : (
-        <TradeRows trades={trades} account={account} />
+        <>
+          <BulkBar playbooks={playbooks} tags={tags} mistakes={mistakes} />
+          <TradeRows trades={trades} account={account} />
+        </>
       )}
     </div>
   );

@@ -61,3 +61,13 @@ test("by playbook, with no-playbook last, and adherence inside one playbook", as
   const adh = byAdherence(ts2.slice(0, 3), [{ id: "a" }, { id: "b" }]);
   assert.deepEqual(adh.map((r) => [r.label, r.net]), [["Every criterion met", 5], ["Some criteria missed", -2], ["Not checked", -1]]);
 });
+
+test("mistakes: costliest first, clean trades last", async () => {
+  const { byMistake } = await import("./reports.ts");
+  const mk = (net: number, mistakes: string[]) => {
+    const t = trade({ openedAt: "2026-12-14T04:00:00Z", closedAt: "2026-12-14T05:00:00Z", netPnl: net });
+    return { ...t, journal: { ...t.journal, mistakes } };
+  };
+  const rows = byMistake([mk(-10, ["FOMO", "No stop"]), mk(-3, ["No stop"]), mk(4, [])]);
+  assert.deepEqual(rows.map((r) => [r.label, r.net]), [["No stop", -13], ["FOMO", -10], ["No mistakes logged", 4]]);
+});
