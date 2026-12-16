@@ -65,6 +65,10 @@ function finish(w: Working, closedAt?: string): Trade {
   t.grossPnl = closedAt ? round(w.cash) : 0;
   t.fees = round(t.fees);
   t.netPnl = closedAt ? round(t.grossPnl - t.fees) : round(-t.fees);
+  if (!closedAt) {
+    t.openQty = round(Math.abs(w.position));
+    t.openCash = round(w.cash);
+  }
   t.id = tradeIdFromKey(tradeKey(t));
   return t;
 }

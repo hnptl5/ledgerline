@@ -9,6 +9,8 @@ import { getActiveAccount } from "@/lib/session";
 import { getPlaybook, getTrade, listMistakes, listPlaybooks, listShots, listTags } from "@/lib/data/store";
 import { Screenshots } from "@/components/ui/screenshots";
 import { ChartCard } from "./chart-card";
+import { LivePnl } from "./live-pnl";
+import { conversionRate } from "@/lib/brokers/delta/mapping";
 import { displaySymbol, displayZone, fmtDate, fmtPrice, fmtTime, holdTime, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { NotesCard, PlanCard, TagsCard } from "./journal-panel";
@@ -40,6 +42,7 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
     listShots({ tradeKey: t.journal.tradeKey }),
   ]);
   const zone = displayZone(account);
+  const liveRate = !t.closedAt && !t.sample && account.connector === "delta_india" ? conversionRate("USD", account.currency) : null;
   const cur = account.currency;
   const mult = fills[0]?.multiplier ?? 1;
 
@@ -73,6 +76,17 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
             <span className="text-sm text-muted">{fmtDate(t.openedAt, zone)}</span>
           </div>
         </div>
+        {liveRate && t.openQty && t.openCash != null ? (
+          <LivePnl
+            symbol={t.symbol}
+            side={t.side}
+            openQty={t.openQty}
+            openCash={t.openCash}
+            multiplier={t.multiplier || 1}
+            currency={cur}
+            rate={liveRate}
+          />
+        ) : (
         <div className="flex flex-col items-end gap-1">
           <span className="text-xs text-muted">Net P&L</span>
           {t.closedAt ? <PnL amount={t.netPnl} currency={cur} size="xl" /> : <span className="text-xl text-subtle">Open</span>}
@@ -83,9 +97,16 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
             </span>
           )}
         </div>
+        )}
       </div>
 
-      {!t.closedAt && <Banner tone="warning">This position is still open. P&L appears once it's closed.</Banner>}
+      {!t.closedAt && (
+        <Banner tone="warning">
+          {liveRate
+            ? "This position is still open. Running P&L updates live from Delta's mark price; net P&L with fees appears once it's closed."
+            : "This position is still open. P&L appears once it's closed."}
+        </Banner>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
         <div className="flex min-w-0 flex-col gap-6">

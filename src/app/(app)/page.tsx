@@ -8,7 +8,9 @@ import { buttonClasses } from "@/components/ui/button";
 import { CalendarMonth } from "@/components/ui/calendar-month";
 import { EquityChart, PnlBars } from "@/components/ui/charts";
 import { getActiveAccount } from "@/lib/session";
-import { getGoals, listTrades, unmatchedFunding } from "@/lib/data/store";
+import { connection, getGoals, listTrades, unmatchedFunding } from "@/lib/data/store";
+import { conversionRate } from "@/lib/brokers/delta/mapping";
+import { OpenPositions } from "./open-positions";
 import { checkDay } from "@/lib/domain/goals";
 import { computeStats, dailyResults, equityCurve, localDate } from "@/lib/domain/stats";
 import { displaySymbol, displayZone, fmtDateTime } from "@/lib/display";
@@ -24,7 +26,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   const sp = await searchParams;
   const range = pickRange(sp.range, "30d");
   const { account } = await getActiveAccount();
-  const [all, loose, goals] = await Promise.all([listTrades(account.id), unmatchedFunding(account.id), getGoals(account.id)]);
+  const [all, loose, goals, conn] = await Promise.all([listTrades(account.id), unmatchedFunding(account.id), getGoals(account.id), connection(account.id)]);
   const cur = account.currency;
   const zone = displayZone(account);
 
@@ -58,6 +60,8 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   const todayLimits = checkDay(all, today, zone, goals).checks.filter((c) => c.kind !== "dailyProfitGoal");
   const broken = todayLimits.filter((c) => c.status === "broken");
   const near = todayLimits.filter((c) => c.status === "near");
+  const openNow = all.filter((t) => !t.closedAt && t.openQty && t.openCash != null && !t.sample);
+  const isDelta = account.connector === "delta_india";
   const names = (cs: typeof todayLimits) => cs.map((c) => c.label.toLowerCase()).join(" and ");
 
   return (
@@ -86,6 +90,26 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
           open trade, so {loose.count === 1 ? "it isn't" : "they aren't"} in the numbers below. This usually means the
           trade that paid it is older than the fills Ledgerline has.
         </Banner>
+      )}
+
+      {openNow.length > 0 && (
+        <OpenPositions
+          rows={openNow.map((t) => ({
+            id: t.id,
+            label: displaySymbol(t),
+            symbol: t.symbol,
+            side: t.side,
+            openQty: t.openQty!,
+            openCash: t.openCash!,
+            multiplier: t.multiplier || 1,
+            avgEntry: t.avgEntry,
+          }))}
+          currency={cur}
+          rate={isDelta ? conversionRate("USD", cur) : null}
+          live={isDelta}
+          syncedAt={isDelta && conn.lastRun?.status === "ok" ? conn.lastRun.finishedAt : undefined}
+          syncFailed={isDelta && conn.lastRun?.status === "error"}
+        />
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">

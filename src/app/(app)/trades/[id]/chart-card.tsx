@@ -61,7 +61,7 @@ export async function ChartCard({
       </Frame>
     );
   }
-  const note = `${w.resolution} bars · Delta India last price${account.currency === "INR" ? ", shown in ₹ at ×85" : ""}`;
+  const note = `${w.resolution} bars · Delta India last price${trade.closedAt ? "" : ", live"}${account.currency === "INR" ? ", shown in ₹ at ×85" : ""}`;
   return (
     <Frame note={note}>
       <PriceChart
@@ -76,6 +76,7 @@ export async function ChartCard({
         currency={account.currency}
         zone={zone}
         symbol={trade.symbol}
+        live={!trade.closedAt && rate ? { rate } : undefined}
       />
     </Frame>
   );

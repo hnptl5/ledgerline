@@ -94,6 +94,10 @@ export interface Trade {
   netPnl: number;
   fillIds: string[];
   closedByExpiry: boolean;
+  /** While open: units still held (positive; direction is `side`). */
+  openQty?: number;
+  /** While open: cash flow so far before fees (+ received, − paid), in the account's currency. */
+  openCash?: number;
 }
 
 /** What the user adds on top of a trade. Kept apart so regrouping never loses it. */

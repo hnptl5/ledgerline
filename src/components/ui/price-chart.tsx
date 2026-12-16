@@ -21,7 +21,8 @@ import { Pause, Play, SkipBack, SkipForward, Rewind } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatMoney, type Currency } from "@/lib/format";
 import { fmtPrice } from "@/lib/display";
-import { barIndex, type Candle } from "@/lib/market/candles";
+import { barIndex, spreadLabels, withLivePrice, type Candle } from "@/lib/market/candles";
+import { useDeltaPrices } from "@/lib/market/use-delta-prices";
 import { niceTicks, TableToggle } from "./charts";
 import { Button, IconButton } from "./button";
 
@@ -39,7 +40,7 @@ export interface ChartFill {
 const SPEEDS = [1, 2, 4, 8] as const;
 
 export function PriceChart({
-  candles,
+  candles: baseCandles,
   seconds,
   fills,
   openedAt,
@@ -50,6 +51,7 @@ export function PriceChart({
   currency,
   zone,
   symbol,
+  live,
 }: {
   candles: Candle[];
   seconds: number;
@@ -62,7 +64,15 @@ export function PriceChart({
   currency: Currency;
   zone: string;
   symbol: string;
+  /** While the trade is open: follow Delta's live price (account-currency rate). */
+  live?: { rate: number };
 }) {
+  const { prices } = useDeltaPrices(live ? [symbol] : [], live?.rate ?? 1);
+  const livePrice = live ? prices[symbol]?.price : undefined;
+  const candles = useMemo(
+    () => withLivePrice(baseCandles, livePrice, seconds, Date.now()),
+    [baseCandles, livePrice, seconds],
+  );
   const tableId = useId();
   const svg = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
@@ -175,12 +185,10 @@ export function PriceChart({
   const refs = [
     stop != null && { name: "Stop", v: stop },
     target != null && { name: "Target", v: target },
+    livePrice != null && { name: "Now", v: livePrice },
   ].filter(Boolean) as { name: string; v: number }[];
-  // Keep the two labels from overlapping.
-  const labelY = refs.map((r) => y(r.v));
-  if (labelY.length === 2 && Math.abs(labelY[0] - labelY[1]) < 14)
-    labelY[labelY[0] < labelY[1] ? 0 : 1] -=
-      14 - Math.abs(labelY[0] - labelY[1]);
+  // Keep the labels from overlapping.
+  const labelY = spreadLabels(refs.map((r) => y(r.v)));
 
   const h = hover != null && hover <= shown ? hover : null;
   const hc = h != null ? candles[h] : null;

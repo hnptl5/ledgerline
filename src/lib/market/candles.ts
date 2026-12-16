@@ -68,3 +68,30 @@ export function barIndex(candles: Candle[], ms: number, seconds: number): number
   }
   return -1;
 }
+
+/**
+ * Folds a live price into the candles: updates the last bar, or starts a new
+ * one when `now` is past its end. Returns the same array when nothing changes.
+ */
+export function withLivePrice(candles: Candle[], price: number | undefined, seconds: number, now: number): Candle[] {
+  if (!candles.length || price == null || !Number.isFinite(price) || price <= 0) return candles;
+  const step = seconds * 1000;
+  const last = candles[candles.length - 1];
+  if (now >= last.t + step) {
+    const t = Math.floor(now / step) * step;
+    return [...candles, { t, o: last.c, h: Math.max(last.c, price), l: Math.min(last.c, price), c: price, v: 0 }];
+  }
+  if (price === last.c && price <= last.h && price >= last.l) return candles;
+  return [...candles.slice(0, -1), { ...last, c: price, h: Math.max(last.h, price), l: Math.min(last.l, price) }];
+}
+
+/** Pushes label positions apart so none are closer than `gap` (keeps order). */
+export function spreadLabels(ys: number[], gap = 14): number[] {
+  const order = ys.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
+  for (let k = 1; k < order.length; k++) {
+    if (order[k].v - order[k - 1].v < gap) order[k].v = order[k - 1].v + gap;
+  }
+  const out = [...ys];
+  for (const o of order) out[o.i] = o.v;
+  return out;
+}
