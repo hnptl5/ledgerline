@@ -11,7 +11,7 @@ import { open } from "../../crypto/secrets.ts";
 import { saveFills } from "../../data/repo.ts";
 import type { Currency } from "../../domain/types.ts";
 import { DeltaError, deltaGet, deltaGetAll, type DeltaCreds } from "./client.ts";
-import { currencyProblem, mapFill, mapFunding, type DeltaApiFill, type DeltaApiTx } from "./mapping.ts";
+import { conversionRate, currencyProblem, mapFill, mapFunding, settlingAsset, DELTA_INR_PER_USD, type DeltaApiFill, type DeltaApiTx } from "./mapping.ts";
 
 const { brokerAccount, brokerSecret, fill, syncRun } = schema;
 
@@ -21,7 +21,7 @@ const OVERLAP_MS = 2 * 86_400_000; // re-read the last 2 days in case fills arri
 
 type Opts = { fetch?: typeof fetch; now?: () => number };
 
-async function loadCreds(accountId: string): Promise<DeltaCreds | null> {
+export async function loadCreds(accountId: string): Promise<DeltaCreds | null> {
   const [s] = await getDb().select().from(brokerSecret).where(eq(brokerSecret.accountId, accountId)).limit(1);
   if (!s) return null;
   return JSON.parse(open({ keyVersion: s.keyVersion, iv: s.iv, ciphertext: s.ciphertext, tag: s.tag }, accountId)) as DeltaCreds;
@@ -63,7 +63,8 @@ export async function syncDeltaAccount(accountId: string, opts: Opts = {}): Prom
     const window = { start_time: Math.floor(from) * 1000, end_time: Math.floor(now) * 1000, page_size: 50 }; // microseconds
 
     const fillsRes = await deltaGetAll<DeltaApiFill>("/v2/fills", window, creds, opts);
-    const problem = currencyProblem(fillsRes.items, account.currency as Currency);
+    const cur = account.currency as Currency;
+    const problem = currencyProblem(fillsRes.items, cur);
     if (problem) return finish("error", 0, problem);
 
     const warnings: string[] = [];
@@ -71,23 +72,47 @@ export async function syncDeltaAccount(accountId: string, opts: Opts = {}): Prom
 
     let funding: DeltaApiTx[] = [];
     try {
-      const tx = await deltaGetAll<DeltaApiTx>("/v2/wallet/transactions", { ...window, transaction_types: "funding" }, creds, opts);
-      funding = tx.items.filter((t) => t.transaction_type === "funding" && (t.asset_symbol == null || String(t.asset_symbol) === account.currency || typeof t.asset_symbol === "number"));
+      const tx = await deltaGetAll<DeltaApiTx>(
+        "/v2/wallet/transactions",
+        // Few rows, so always re-read the full history; duplicates are skipped on insert.
+        { ...window, start_time: Math.floor(now - HISTORY_DAYS * 86_400_000) * 1000, transaction_types: "funding" },
+        creds,
+        opts,
+      );
+      funding = tx.items.filter((t) => t.transaction_type === "funding");
+      const odd = funding.filter((t) => conversionRate(t.asset_symbol == null ? undefined : String(t.asset_symbol), cur) === null);
+      if (odd.length) warnings.push(`${odd.length} funding payment(s) in another currency were skipped.`);
+      funding = funding.filter((t) => !odd.includes(t));
     } catch (err) {
       warnings.push(`Funding payments not read: ${err instanceof DeltaError ? err.message : "error"}`);
     }
 
-    const mapped = fillsRes.items.map((f) => mapFill(f, accountId));
+    const mapped = fillsRes.items.map((f) => mapFill(f, accountId, conversionRate(settlingAsset(f), cur) ?? 1));
     const ids = mapped.map((f) => f.brokerFillId);
     const have = new Set<string>();
+    const storedPrice = new Map<string, number>();
     for (let i = 0; i < ids.length; i += 500) {
-      const rows = await db.select({ id: fill.brokerFillId }).from(fill).where(and(eq(fill.accountId, accountId), inArray(fill.brokerFillId, ids.slice(i, i + 500))));
-      rows.forEach((r) => have.add(r.id));
+      const rows = await db
+        .select({ id: fill.brokerFillId, price: fill.price, source: fill.source })
+        .from(fill)
+        .where(and(eq(fill.accountId, accountId), inArray(fill.brokerFillId, ids.slice(i, i + 500))));
+      rows.forEach((r) => {
+        have.add(r.id);
+        if (r.source === "csv") storedPrice.set(r.id, r.price);
+      });
+    }
+    // Fills we also have from a CSV must agree on price; if not, the INR rate has changed.
+    const drift = mapped.find((f) => {
+      const p = storedPrice.get(f.brokerFillId);
+      return p != null && p > 0 && Math.abs(f.price / p - 1) > 0.005;
+    });
+    if (drift) {
+      return finish("error", 0, `Delta's prices no longer match your CSV at ₹${DELTA_INR_PER_USD} per dollar (e.g. ${drift.symbol}), so nothing was saved. Delta may have changed its conversion rate.`);
     }
     const fresh = mapped.filter((f) => !have.has(f.brokerFillId));
     const symbols = new Map<number, string>();
     for (const f of fillsRes.items) if (f.product_id != null) symbols.set(f.product_id, f.product_symbol);
-    const events = funding.map((t) => mapFunding(t, accountId, symbols));
+    const events = funding.map((t) => mapFunding(t, accountId, symbols, conversionRate(t.asset_symbol == null ? undefined : String(t.asset_symbol), cur) ?? 1));
 
     let added = 0;
     if (fresh.length || events.length) {

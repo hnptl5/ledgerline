@@ -19,7 +19,9 @@ export interface DeltaApiFill {
 }
 
 export interface DeltaApiTx {
-  id: string | number;
+  /** Delta sends `uuid`; `id` kept in case older responses use it. */
+  uuid?: string;
+  id?: string | number;
   amount: string;
   transaction_type: string;
   asset_symbol?: string | number;
@@ -32,7 +34,24 @@ export function settlingAsset(f: DeltaApiFill): string | undefined {
   return f.settling_asset_symbol ?? f.product?.settling_asset?.symbol;
 }
 
-export function mapFill(f: DeltaApiFill, accountId: string): Omit<Fill, "id"> {
+/**
+ * Delta India's API reports prices, fees and funding in USD, while its app,
+ * wallet and CSV show INR at a fixed rate. Checked against a real CSV: every
+ * price and fee was exactly the API value × 85. Sync also re-checks this
+ * against fills already imported from CSV and stops if it ever drifts.
+ */
+export const DELTA_INR_PER_USD = 85;
+
+/** Multiplier from a Delta asset to the account currency, or null if we can't convert. */
+export function conversionRate(asset: string | undefined, to: Currency): number | null {
+  if (!asset || asset === to) return 1;
+  if (asset === "USD" && to === "INR") return DELTA_INR_PER_USD;
+  return null;
+}
+
+const conv = (v: unknown, rate: number) => Math.round((Number(v) || 0) * rate * 1e8) / 1e8;
+
+export function mapFill(f: DeltaApiFill, accountId: string, rate = 1): Omit<Fill, "id"> {
   const { instrument, option } = classify(f.product_symbol, f.product?.contract_type);
   const qty = Math.abs(Number(f.size));
   return {
@@ -45,30 +64,37 @@ export function mapFill(f: DeltaApiFill, accountId: string): Omit<Fill, "id"> {
     option,
     side: f.side,
     qty,
-    price: Number(f.price),
+    price: conv(f.price, rate),
     multiplier: Number(f.product?.contract_value ?? 1) || 1,
-    fee: Number(f.commission) || 0,
+    fee: conv(f.commission, rate),
     orderType: f.meta_data?.order_type,
     source: "api",
   };
 }
 
+/** Stable id for a wallet transaction; never the same for two different payments. */
+export function txId(t: DeltaApiTx): string {
+  if (t.uuid) return `tx_${t.uuid}`;
+  if (t.id != null) return `tx_${t.id}`;
+  return `tx_${t.created_at}_${t.product_id ?? ""}_${t.amount}`;
+}
+
 /** `symbols` maps Delta product ids to symbols (from fills), for payments that only carry product_id. */
-export function mapFunding(t: DeltaApiTx, accountId: string, symbols: Map<number, string> = new Map()): Omit<CashEvent, "id"> {
+export function mapFunding(t: DeltaApiTx, accountId: string, symbols: Map<number, string> = new Map(), rate = 1): Omit<CashEvent, "id"> {
   const symbol = t.meta_data?.product_symbol ?? (t.product_id != null ? symbols.get(t.product_id) : undefined);
   return {
     accountId,
-    brokerEventId: `tx_${t.id}`,
+    brokerEventId: txId(t),
     time: new Date(t.created_at).toISOString(),
     kind: "funding",
     symbol,
-    amount: Number(t.amount) || 0,
+    amount: conv(t.amount, rate),
     description: `Funding${symbol ? ` ${symbol}` : ""}`,
   };
 }
 
-/** Delta India may report some products in USD. Never mix currencies into one account. */
+/** Never mix currencies into one account: anything we can't convert stops the sync. */
 export function currencyProblem(fills: DeltaApiFill[], accountCurrency: Currency): string | null {
-  const other = [...new Set(fills.map(settlingAsset).filter((s): s is string => !!s && s !== accountCurrency))];
-  return other.length ? `Delta reported fills settled in ${other.join(", ")}, but this account is in ${accountCurrency}. Nothing was saved; use CSV import for now.` : null;
+  const other = [...new Set(fills.map(settlingAsset).filter((s): s is string => conversionRate(s, accountCurrency) === null))];
+  return other.length ? `Delta reported fills settled in ${other.join(", ")}, which can't be converted to ${accountCurrency}. Nothing was saved; use CSV import for now.` : null;
 }

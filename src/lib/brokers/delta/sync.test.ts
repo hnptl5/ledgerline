@@ -33,8 +33,8 @@ function fakeDelta(fills: unknown[], opt: { settle?: string } = {}) {
     }
     if (u.pathname === "/v2/wallet/transactions") {
       return new Response(JSON.stringify({ success: true, result: [
-        { id: 77, amount: "-3.25", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-05T08:00:00Z", meta_data: { product_symbol: "BTCUSD" } },
-        { id: 78, amount: "-1.50", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-04T15:35:00Z", product_id: 27 },
+        { uuid: "77aa", amount: "-3.25", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-05T08:00:00Z", meta_data: { product_symbol: "BTCUSD" } },
+        { uuid: "78bb", amount: "-1.50", transaction_type: "funding", asset_symbol: "INR", created_at: "2026-11-04T15:35:00Z", product_id: 27 },
       ], meta: { after: null } }));
     }
     return new Response(JSON.stringify({ success: true, result: [] }));
@@ -92,11 +92,22 @@ test("a CSV with the same fill ids adds nothing after an API sync", opts, async 
   assert.equal(batch.fillsAdded, 2, "only the two XAUTUSD fills are new");
 });
 
-test("fills settled in another currency are not saved", opts, async () => {
+test("fills settled in USD are converted to INR at Delta India's rate", opts, async () => {
   const fake = fakeDelta([apiFill("cccc-0001", "buy", "45000", "2026-11-05T10:00:00Z")], { settle: "USD" });
   const r = await sync.syncDeltaAccount(deltaId, { fetch: fake.fetch, now: () => now });
+  assert.equal(r.status, "ok", r.error);
+  const fills = await repo.forUser(userId).listTrades(deltaId);
+  const t = fills.find((x) => x.openedAt === "2026-11-05T10:00:00.000Z");
+  assert.ok(t, "trade saved");
+  assert.equal(t!.avgEntry, 45000 * 85);
+  assert.equal(t!.fees, 22.5 * 85);
+});
+
+test("fills in a currency we can't convert are not saved", opts, async () => {
+  const fake = fakeDelta([apiFill("cccc-0002", "buy", "45000", "2026-11-05T11:00:00Z")], { settle: "EUR" });
+  const r = await sync.syncDeltaAccount(deltaId, { fetch: fake.fetch, now: () => now });
   assert.equal(r.status, "error");
-  assert.match(r.error ?? "", /USD/);
+  assert.match(r.error ?? "", /EUR/);
 });
 
 test("another user cannot save a key on, or read the status of, this account", opts, async () => {

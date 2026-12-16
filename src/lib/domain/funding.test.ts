@@ -48,3 +48,11 @@ test("funding counts on a trade that is still open", () => {
   attachFunding(trades, [fund("f6", -0.75, "2026-11-04T16:00:00Z", "BTCUSD")]);
   assert.equal(trades[0].netPnl, -0.75);
 });
+
+test("a payment booked just after the close still belongs to that trade", () => {
+  const trades = groupTrades(fills); // BTC closes 20:00:00
+  assert.deepEqual(attachFunding(trades, [fund("g1", 2, "2026-11-04T20:00:00.055Z", "BTCUSD")]), []);
+  assert.equal(trades.find((t) => t.symbol === "BTCUSD")!.funding, 2);
+  // ten minutes later is too late
+  assert.equal(attachFunding(groupTrades(fills), [fund("g2", 2, "2026-11-04T20:10:00Z", "BTCUSD")]).length, 1);
+});

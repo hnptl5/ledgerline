@@ -52,3 +52,12 @@ test("maps errors to plain messages without leaking the key", async () => {
   const fake = (async () => new Response(JSON.stringify({ success: false, error: { code: "invalid_api_key" } }), { status: 401 })) as unknown as typeof fetch;
   await assert.rejects(deltaGet("/v2/fills", {}, creds, { fetch: fake }), (e: Error) => /didn't accept/.test(e.message) && !e.message.includes("key123456"));
 });
+
+test("each funding payment gets its own id, with or without uuid", async () => {
+  const { txId } = await import("./mapping.ts");
+  const base = { amount: "-0.1", transaction_type: "funding", created_at: "2026-12-04T08:02:12Z" };
+  assert.equal(txId({ ...base, uuid: "abc" }), "tx_abc");
+  assert.equal(txId({ ...base, id: 5 }), "tx_5");
+  assert.notEqual(txId({ ...base, product_id: 27 }), txId({ ...base, product_id: 131253 }));
+  assert.ok(!txId(base).includes("undefined"));
+});

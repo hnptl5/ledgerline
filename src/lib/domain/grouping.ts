@@ -156,14 +156,24 @@ export function groupTrades(fills: Fill[], events: CashEvent[] = []): Trade[] {
  * Adds perpetual funding payments to the trades that were open when they were
  * paid: same account and symbol, openedAt ≤ payment time ≤ closedAt (or still open).
  * A payment without a symbol goes to the one trade open at that moment, if exactly one.
+ * Delta books funding a moment after the funding time, so a trade closed in the
+ * FUNDING_GRACE_MS before the payment still gets it when nothing is open.
  * Mutates `trades` (funding, netPnl) and returns the payments it couldn't place.
  */
+export const FUNDING_GRACE_MS = 5 * 60_000;
+
 export function attachFunding(trades: Trade[], events: CashEvent[]): CashEvent[] {
   const unmatched: CashEvent[] = [];
   const openAt = (t: Trade, time: string) => t.openedAt <= time && (!t.closedAt || time <= t.closedAt);
+  const justClosed = (t: Trade, time: string) => {
+    if (!t.closedAt || t.openedAt > time || t.closedAt > time) return false;
+    return Date.parse(time) - Date.parse(t.closedAt) <= FUNDING_GRACE_MS;
+  };
   for (const ev of events) {
     if (ev.kind !== "funding" || !ev.amount) continue;
-    const candidates = trades.filter((t) => t.accountId === ev.accountId && openAt(t, ev.time) && (!ev.symbol || t.symbol === ev.symbol));
+    const mine = trades.filter((t) => t.accountId === ev.accountId && (!ev.symbol || t.symbol === ev.symbol));
+    let candidates = mine.filter((t) => openAt(t, ev.time));
+    if (!candidates.length) candidates = mine.filter((t) => justClosed(t, ev.time)).sort((a, b) => (a.closedAt! < b.closedAt! ? 1 : -1)).slice(0, 1);
     const target = ev.symbol ? candidates[0] : candidates.length === 1 ? candidates[0] : undefined;
     if (!target) {
       unmatched.push(ev);
