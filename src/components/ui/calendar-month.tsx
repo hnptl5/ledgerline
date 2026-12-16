@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { formatMoney, type Currency } from "@/lib/format";
 
@@ -13,7 +14,7 @@ function shortAmount(n: number): string {
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/** Month grid of daily net P&L. `month` is "YYYY-MM". */
+/** Month grid of daily net P&L. `month` is "YYYY-MM". Each day opens its journal page. */
 export function CalendarMonth({
   month,
   days,
@@ -55,10 +56,10 @@ export function CalendarMonth({
             ? `${date}, ${formatMoney(r.pnl, currency, { sign: true })}, ${r.trades} trade${r.trades === 1 ? "" : "s"}`
             : `${date}, no trades`;
           return (
-            <button
+            <Link
               key={i}
-              type="button"
-              aria-label={label}
+              href={`/journal/${date}`}
+              aria-label={`${label}. Open journal`}
               className={cn(
                 "flex flex-col items-start justify-between rounded-md border text-left",
                 compact ? "p-1" : "p-1.5",
@@ -81,7 +82,7 @@ export function CalendarMonth({
                   {!compact && <span className="hidden text-xs text-subtle md:inline">{r.trades} trade{r.trades === 1 ? "" : "s"}</span>}
                 </span>
               )}
-            </button>
+            </Link>
           );
         })}
       </div>

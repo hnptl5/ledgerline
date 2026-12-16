@@ -86,3 +86,32 @@ test("sessions: valid token finds the user, deleted token doesn't", opts, async 
   await users.deleteSessionRow(token);
   assert.equal(await users.findSessionUser(token), null);
 });
+
+test("daily journal: owner only, own rules only, real dates only", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const acc = (await A.listAccounts())[0];
+  const r1 = (await A.addRule("  Wait for the first 15 minutes  "))!;
+  const r2 = (await A.addRule("Max 3 trades a day"))!;
+  const foreign = (await B.addRule("someone else's rule"))!;
+  assert.equal(r1.text, "Wait for the first 15 minutes");
+  assert.deepEqual((await A.listRules()).map((r) => r.id), [r1.id, r2.id]);
+  assert.equal(await A.addRule("   "), undefined);
+
+  const saved = await A.saveJournalDay(acc.id, "2026-12-14", { plan: "only A+ setups", review: "ok", rating: 4, mood: "calm", followed: [r1.id, foreign.id, r1.id] });
+  assert.deepEqual(saved?.followed, [r1.id], "foreign and repeated rule ids dropped");
+  assert.equal((await A.getJournalDay(acc.id, "2026-12-14"))?.plan, "only A+ setups");
+
+  const bad = await A.saveJournalDay(acc.id, "2026-12-14", { plan: "", review: "", rating: 9, mood: "ecstatic", followed: [] });
+  assert.equal(bad?.rating, undefined);
+  assert.equal(bad?.mood, undefined);
+  assert.equal(await A.saveJournalDay(acc.id, "2026-02-30", { plan: "x", review: "", followed: [] }), undefined);
+
+  assert.equal(await B.getJournalDay(acc.id, "2026-12-14"), undefined);
+  assert.equal(await B.saveJournalDay(acc.id, "2026-12-15", { plan: "x", review: "", followed: [] }), undefined);
+  assert.deepEqual(await B.listJournalDays(acc.id, "2026-01-01", "2026-12-31"), []);
+  assert.equal(await B.archiveRule(r1.id), false, "can't archive another user's rule");
+
+  assert.equal(await A.archiveRule(r2.id), true);
+  assert.deepEqual((await A.listRules()).map((r) => r.id), [r1.id]);
+  assert.equal((await A.listJournalDays(acc.id, "2026-12-01", "2026-12-31")).length, 1);
+});

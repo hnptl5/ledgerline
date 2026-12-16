@@ -129,6 +129,9 @@ type CheckboxProps = {
   defaultChecked?: boolean;
   onCheckedChange?: (v: boolean | "indeterminate") => void;
   disabled?: boolean;
+  /** For use inside a <form>: submitted as name=value when checked. */
+  name?: string;
+  value?: string;
 };
 
 export function Checkbox({ label, ...rest }: CheckboxProps) {

@@ -1,5 +1,5 @@
 /* Drizzle table definitions. Must match db/migrations/*.sql (the source of truth). */
-import { bigint, boolean, customType, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, integer, jsonb, numeric, pgTable, primaryKey, smallint, text, timestamp } from "drizzle-orm/pg-core";
 import type { OptionDetails } from "../domain/types.ts";
 
 const bytea = customType<{ data: Buffer; driverData: string | Buffer }>({
@@ -108,6 +108,30 @@ export const tradeJournal = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.accountId, t.tradeKey] })],
+);
+
+export const tradingRule = pgTable("trading_rule", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  text: text("text").notNull(),
+  position: integer("position").notNull().default(0),
+  archivedAt: ts("archived_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const journalDay = pgTable(
+  "journal_day",
+  {
+    accountId: text("account_id").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    plan: text("plan").notNull().default(""),
+    review: text("review").notNull().default(""),
+    rating: smallint("rating"),
+    mood: text("mood"),
+    followed: text("followed").array().notNull().default([]),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.day] })],
 );
 
 export const syncRun = pgTable("sync_run", {

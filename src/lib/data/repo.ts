@@ -4,15 +4,21 @@
  * No Next.js imports, so tests can call forUser() with any user.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, max } from "drizzle-orm";
 import { getDb, schema } from "../db/client.ts";
 import { attachFunding, groupTrades, tradeKey } from "../domain/grouping.ts";
-import type { BrokerAccount, CashEvent, Fill, ImportBatch, Trade, TradeJournal } from "../domain/types.ts";
+import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type TradeJournal, type TradingRule } from "../domain/types.ts";
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
 import { seal } from "../crypto/secrets.ts";
 
-const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun } = schema;
+const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule } = schema;
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar date written YYYY-MM-DD. */
+export function isDay(s: string): boolean {
+  return DAY_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
+}
 
 export type JournaledTrade = Trade & { journal: TradeJournal; sample: boolean };
 
@@ -248,7 +254,88 @@ export function forUser(userId: string) {
     return rows.map((r) => r.id);
   }
 
-  return { listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  /* Daily journal ------------------------------------------------------ */
+
+  function toDay(r: typeof journalDay.$inferSelect): JournalDay {
+    return {
+      day: r.day,
+      plan: r.plan,
+      review: r.review,
+      rating: r.rating ?? undefined,
+      mood: (r.mood as Mood | null) ?? undefined,
+      followed: r.followed,
+      updatedAt: iso(r.updatedAt),
+    };
+  }
+
+  async function getJournalDay(accountId: string, day: string): Promise<JournalDay | undefined> {
+    if (!isDay(day) || !(await owns(accountId))) return undefined;
+    const [r] = await db.select().from(journalDay).where(and(eq(journalDay.accountId, accountId), eq(journalDay.day, day))).limit(1);
+    return r ? toDay(r) : undefined;
+  }
+
+  /** Journal entries in [from, to] (inclusive), newest first. */
+  async function listJournalDays(accountId: string, from: string, to: string): Promise<JournalDay[]> {
+    if (!isDay(from) || !isDay(to) || !(await owns(accountId))) return [];
+    const rows = await db.select().from(journalDay).where(eq(journalDay.accountId, accountId)).orderBy(desc(journalDay.day));
+    return rows.filter((r) => r.day >= from && r.day <= to).map(toDay);
+  }
+
+  async function saveJournalDay(
+    accountId: string,
+    day: string,
+    entry: { plan: string; review: string; rating?: number; mood?: string; followed: string[] },
+  ): Promise<JournalDay | undefined> {
+    if (!isDay(day) || !(await owns(accountId))) return undefined;
+    const mine = new Set((await listRules()).map((r) => r.id));
+    const set = {
+      plan: entry.plan.slice(0, 20_000),
+      review: entry.review.slice(0, 20_000),
+      rating: entry.rating && Number.isInteger(entry.rating) && entry.rating >= 1 && entry.rating <= 5 ? entry.rating : null,
+      mood: MOODS.includes(entry.mood as Mood) ? entry.mood! : null,
+      followed: [...new Set(entry.followed)].filter((id) => mine.has(id)),
+      updatedAt: new Date().toISOString(),
+    };
+    const [r] = await db
+      .insert(journalDay)
+      .values({ accountId, day, ...set })
+      .onConflictDoUpdate({ target: [journalDay.accountId, journalDay.day], set })
+      .returning();
+    return toDay(r);
+  }
+
+  /** The user's active rules, in order. */
+  async function listRules(): Promise<TradingRule[]> {
+    const rows = await db
+      .select({ id: tradingRule.id, text: tradingRule.text })
+      .from(tradingRule)
+      .where(and(eq(tradingRule.userId, userId), isNull(tradingRule.archivedAt)))
+      .orderBy(asc(tradingRule.position), asc(tradingRule.createdAt));
+    return rows;
+  }
+
+  async function addRule(text: string): Promise<TradingRule | undefined> {
+    const clean = text.trim().replace(/\s+/g, " ").slice(0, 200);
+    if (!clean) return undefined;
+    const [{ top }] = await db.select({ top: max(tradingRule.position) }).from(tradingRule).where(eq(tradingRule.userId, userId));
+    const [r] = await db
+      .insert(tradingRule)
+      .values({ id: `r_${randomUUID()}`, userId, text: clean, position: (top ?? 0) + 1 })
+      .returning({ id: tradingRule.id, text: tradingRule.text });
+    return r;
+  }
+
+  /** Archived, not deleted, so past days keep their ticks. */
+  async function archiveRule(id: string): Promise<boolean> {
+    const r = await db
+      .update(tradingRule)
+      .set({ archivedAt: new Date().toISOString() })
+      .where(and(eq(tradingRule.id, id), eq(tradingRule.userId, userId)))
+      .returning({ id: tradingRule.id });
+    return r.length > 0;
+  }
+
+  return { getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {

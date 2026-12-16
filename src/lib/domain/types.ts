@@ -101,6 +101,25 @@ export interface TradeJournal {
   plannedTarget?: number;
 }
 
+export const MOODS = ["calm", "focused", "tired", "anxious", "frustrated", "overconfident", "impatient"] as const;
+export type Mood = (typeof MOODS)[number];
+
+export interface TradingRule {
+  id: string;
+  text: string;
+}
+
+/** One trading day's journal for one account. `day` is YYYY-MM-DD in the account's display zone. */
+export interface JournalDay {
+  day: string;
+  plan: string;
+  review: string;
+  rating?: number; // 1..5, how well you followed your process
+  mood?: Mood;
+  followed: string[]; // rule ids ticked
+  updatedAt?: string;
+}
+
 export interface ImportBatch {
   id: string;
   accountId: string;

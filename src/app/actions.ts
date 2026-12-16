@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { clearSampleData, getAccount, importCsvFile, removeBrokerKey, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { addRule, archiveRule, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
 import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
@@ -116,5 +116,37 @@ export async function syncNow() {
   const { account } = await getActiveAccount();
   // getActiveAccount only returns accounts the signed-in user owns.
   if (account.connector === "delta_india") await syncDeltaAccount(account.id);
+  refreshAll();
+}
+
+/* Daily journal ---------------------------------------------------------- */
+
+export type JournalSaveState = { status: "idle" } | { status: "saved"; at: string } | { status: "error"; message: string };
+
+/** Saves one day's journal for the active account. Rule ids not owned by the user are dropped in the store. */
+export async function saveJournal(_prev: JournalSaveState, form: FormData): Promise<JournalSaveState> {
+  const day = String(form.get("day") ?? "");
+  const { account } = await getActiveAccount();
+  const rating = Number(form.get("rating") ?? "");
+  const saved = await saveJournalDay(account.id, day, {
+    plan: String(form.get("plan") ?? ""),
+    review: String(form.get("review") ?? ""),
+    rating: Number.isInteger(rating) ? rating : undefined,
+    mood: String(form.get("mood") ?? "") || undefined,
+    followed: form.getAll("followed").map(String),
+  });
+  if (!saved) return { status: "error", message: "That day couldn't be saved. Reload the page and try again." };
+  refreshAll();
+  return { status: "saved", at: saved.updatedAt ?? new Date().toISOString() };
+}
+
+export async function addTradingRule(text: string): Promise<{ ok: boolean }> {
+  const r = await addRule(String(text ?? ""));
+  refreshAll();
+  return { ok: !!r };
+}
+
+export async function removeTradingRule(id: string) {
+  await archiveRule(String(id ?? ""));
   refreshAll();
 }
