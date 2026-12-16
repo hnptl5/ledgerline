@@ -115,3 +115,38 @@ test("daily journal: owner only, own rules only, real dates only", opts, async (
   assert.deepEqual((await A.listRules()).map((r) => r.id), [r1.id]);
   assert.equal((await A.listJournalDays(acc.id, "2026-12-01", "2026-12-31")).length, 1);
 });
+
+test("playbooks: owner only, criteria keep ids, trades link only to own playbook", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const pb = (await A.createPlaybook({ name: "  Opening range  breakout ", description: "first 15m", criteria: [{ text: "Above VWAP" }, { text: " " }, { text: "Volume > 2x" }] }))!;
+  assert.equal(pb.name, "Opening range breakout");
+  assert.equal(pb.criteria.length, 2);
+  const [c1, c2] = pb.criteria;
+  const edited = (await A.updatePlaybook(pb.id, { name: "ORB", description: "", criteria: [{ id: c2.id, text: "Volume > 3x" }, { text: "Clean break" }] }))!;
+  assert.equal(edited.criteria[0].id, c2.id, "edited criterion keeps its id");
+  assert.equal(edited.criteria.length, 2);
+  assert.equal(await A.createPlaybook({ name: "  ", description: "", criteria: [] }), undefined);
+
+  assert.equal(await B.getPlaybook(pb.id), undefined);
+  assert.equal(await B.updatePlaybook(pb.id, { name: "hijack", description: "", criteria: [] }), undefined);
+  assert.equal(await B.archivePlaybook(pb.id), false);
+  assert.deepEqual(await B.listPlaybooks(), []);
+
+  const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
+  const t = (await A.listTrades(tos.id))[0];
+  const j = await A.updateJournal(t.journal.tradeKey, { playbookId: pb.id, playbookChecks: [c2.id, c1.id, "c_bogus"] });
+  assert.equal(j?.playbookId, pb.id);
+  assert.deepEqual(j?.playbookChecks, [c2.id], "only this playbook's current criteria");
+
+  const theirs = (await B.createPlaybook({ name: "B's setup", description: "", criteria: [] }))!;
+  assert.equal(await A.updateJournal(t.journal.tradeKey, { playbookId: theirs.id, playbookChecks: [] }), undefined, "can't link to another user's playbook");
+
+  const cleared = await A.updateJournal(t.journal.tradeKey, { playbookId: undefined, playbookChecks: [] });
+  assert.equal(cleared?.playbookId, undefined);
+
+  assert.equal(await A.archivePlaybook(pb.id), true);
+  assert.deepEqual(await A.listPlaybooks(), []);
+  assert.equal((await A.getPlaybook(pb.id))?.name, "ORB", "archived playbook still readable for old trades");
+  assert.deepEqual((await A.listPlaybooks(true)).map((p) => p.name).sort(), ["ORB"]);
+  assert.deepEqual((await B.listPlaybooks(true)).map((p) => p.name), ["B's setup"]);
+});

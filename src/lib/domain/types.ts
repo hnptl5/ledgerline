@@ -99,6 +99,16 @@ export interface TradeJournal {
   tags: string[];
   plannedStop?: number;
   plannedTarget?: number;
+  playbookId?: string;
+  /** Ids of the playbook's criteria this trade met. */
+  playbookChecks: string[];
+}
+
+export interface Playbook {
+  id: string;
+  name: string;
+  description: string;
+  criteria: { id: string; text: string }[];
 }
 
 export const MOODS = ["calm", "focused", "tired", "anxious", "frustrated", "overconfident", "impatient"] as const;

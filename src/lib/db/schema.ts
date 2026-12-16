@@ -105,10 +105,23 @@ export const tradeJournal = pgTable(
     tags: text("tags").array().notNull().default([]),
     plannedStop: num("planned_stop"),
     plannedTarget: num("planned_target"),
+    playbookId: text("playbook_id"),
+    playbookChecks: text("playbook_checks").array().notNull().default([]),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.accountId, t.tradeKey] })],
 );
+
+export const playbook = pgTable("playbook", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  criteria: jsonb("criteria").$type<{ id: string; text: string }[]>().notNull().default([]),
+  archivedAt: ts("archived_at"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
 
 export const tradingRule = pgTable("trading_rule", {
   id: text("id").primaryKey(),

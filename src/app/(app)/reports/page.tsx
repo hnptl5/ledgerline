@@ -7,9 +7,9 @@ import { Card, PnL, StatTile } from "@/components/ui/display";
 import { EmptyState } from "@/components/ui/feedback";
 import { buttonClasses } from "@/components/ui/button";
 import { getActiveAccount } from "@/lib/session";
-import { listTrades } from "@/lib/data/store";
+import { listPlaybooks, listTrades } from "@/lib/data/store";
 import { computeStats } from "@/lib/domain/stats";
-import { byDte, byHold, byHour, bySide, bySymbol, byTag, byWeekday } from "@/lib/domain/reports";
+import { byDte, byHold, byHour, byPlaybook, bySide, bySymbol, byTag, byWeekday } from "@/lib/domain/reports";
 import { displayZone, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { Breakdown } from "./breakdown";
@@ -20,7 +20,7 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
   const sp = await searchParams;
   const range = pickRange(sp.range, "all");
   const { account } = await getActiveAccount();
-  const all = await listTrades(account.id);
+  const [all, playbooks] = await Promise.all([listTrades(account.id), listPlaybooks(true)]);
   const cur = account.currency;
   const zone = displayZone(account);
 
@@ -77,6 +77,13 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
+        <Breakdown
+          title="By playbook"
+          group="Setup"
+          rows={trades.some((t) => t.journal.playbookId) ? byPlaybook(trades, new Map(playbooks.map((p) => [p.id, p.name]))) : []}
+          currency={cur}
+          empty="No trades linked to a playbook in this range. Pick a setup on a trade's page to compare them here."
+        />
         <Breakdown title="By symbol" group="Symbol" rows={bySymbol(trades)} currency={cur} note="Most traded first" />
         <Breakdown title="Long vs short" group="Side" rows={bySide(trades)} currency={cur} />
         <Breakdown title="Time of day" group="Hour" rows={byHour(trades, zone)} currency={cur} note={`Hour opened, ${zl}`} />

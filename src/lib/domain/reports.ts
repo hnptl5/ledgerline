@@ -122,3 +122,26 @@ export function byDte(ts: Trade[], zone: string) {
     return { key: String(i), label: DTE_BUCKETS[i].label };
   }, "key");
 }
+
+type WithPlaybook = Trade & { journal: { playbookId?: string; playbookChecks: string[] } };
+
+/** By playbook; trades with none go to a last "No playbook" row. `names` maps id → name. */
+export function byPlaybook<T extends WithPlaybook>(ts: T[], names: Map<string, string>) {
+  const rows = rollup(ts, (t) => {
+    const id = t.journal.playbookId;
+    return id ? { key: id, label: names.get(id) ?? "Removed playbook" } : { key: "￿", label: "No playbook" };
+  });
+  return [...rows.filter((r) => r.key !== "￿"), ...rows.filter((r) => r.key === "￿")];
+}
+
+export const ADHERENCE = ["Every criterion met", "Some criteria missed", "Not checked"] as const;
+
+/** Within one playbook: did the trade meet all of its criteria? */
+export function byAdherence<T extends WithPlaybook>(ts: T[], criteria: { id: string }[]) {
+  const ids = criteria.map((c) => c.id);
+  return rollup(ts, (t) => {
+    const met = t.journal.playbookChecks.filter((id) => ids.includes(id)).length;
+    const i = met === 0 ? 2 : met === ids.length ? 0 : 1;
+    return { key: String(i), label: ADHERENCE[i] };
+  }, "key");
+}

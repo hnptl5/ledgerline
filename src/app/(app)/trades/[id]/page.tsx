@@ -6,10 +6,11 @@ import { Page, PageSkeleton } from "@/components/shell/page";
 import { Badge, Card, PnL } from "@/components/ui/display";
 import { Banner } from "@/components/ui/feedback";
 import { getActiveAccount } from "@/lib/session";
-import { getTrade, listTags } from "@/lib/data/store";
+import { getPlaybook, getTrade, listPlaybooks, listTags } from "@/lib/data/store";
 import { displaySymbol, displayZone, fmtDate, fmtPrice, fmtTime, holdTime, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { NotesCard, PlanCard, TagsCard } from "./journal-panel";
+import { PlaybookCard } from "./playbook-card";
 
 export const metadata = { title: "Trade · Ledgerline" };
 
@@ -28,7 +29,11 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
   const found = await getTrade(account.id, id);
   if (!found) notFound();
   const { trade: t, fills } = found;
-  const tags = await listTags(account.id);
+  const [tags, playbooks, current] = await Promise.all([
+    listTags(account.id),
+    listPlaybooks(),
+    t.journal.playbookId ? getPlaybook(t.journal.playbookId) : Promise.resolve(undefined),
+  ]);
   const zone = displayZone(account);
   const cur = account.currency;
   const mult = fills[0]?.multiplier ?? 1;
@@ -131,6 +136,7 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
         </div>
 
         <div className="flex min-w-0 flex-col gap-6">
+          <PlaybookCard tradeKey={t.journal.tradeKey} playbooks={playbooks} current={current} checks={t.journal.playbookChecks} />
           <TagsCard tradeKey={t.journal.tradeKey} initial={t.journal.tags} suggestions={tags} />
           <PlanCard
             tradeKey={t.journal.tradeKey}

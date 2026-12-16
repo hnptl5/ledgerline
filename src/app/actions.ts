@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { addRule, archiveRule, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { addRule, archivePlaybook, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
 import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
@@ -149,4 +149,48 @@ export async function addTradingRule(text: string): Promise<{ ok: boolean }> {
 export async function removeTradingRule(id: string) {
   await archiveRule(String(id ?? ""));
   refreshAll();
+}
+
+/* Playbooks -------------------------------------------------------------- */
+
+export type PlaybookFormState = { status: "idle" } | { status: "saved" } | { status: "error"; message: string };
+
+function playbookFrom(form: FormData) {
+  const ids = form.getAll("criterionId").map(String);
+  const texts = form.getAll("criterion").map(String);
+  return {
+    name: String(form.get("name") ?? ""),
+    description: String(form.get("description") ?? ""),
+    criteria: texts.map((text, i) => ({ id: ids[i] || undefined, text })),
+  };
+}
+
+/** Creates (no id) or updates a playbook. A new one opens its own page. */
+export async function savePlaybook(_prev: PlaybookFormState, form: FormData): Promise<PlaybookFormState> {
+  const id = String(form.get("id") ?? "");
+  const input = playbookFrom(form);
+  if (!input.name.trim()) return { status: "error", message: "Give the playbook a name." };
+  if (!id) {
+    const pb = await createPlaybook(input);
+    if (!pb) return { status: "error", message: "That playbook couldn't be created. Try again." };
+    refreshAll();
+    redirect(`/playbooks/${pb.id}`);
+  }
+  const pb = await updatePlaybook(id, input);
+  if (!pb) return { status: "error", message: "That playbook couldn't be saved. Reload the page and try again." };
+  refreshAll();
+  return { status: "saved" };
+}
+
+export async function removePlaybook(id: string) {
+  await archivePlaybook(String(id ?? ""));
+  refreshAll();
+  redirect("/playbooks");
+}
+
+/** Links a trade to a playbook (or none) with the criteria it met. */
+export async function setTradePlaybook(key: string, playbookId: string | null, checks: string[]): Promise<{ ok: boolean }> {
+  const j = await updateJournal(key, { playbookId: playbookId || undefined, playbookChecks: playbookId ? checks.map(String) : [] });
+  refreshAll();
+  return { ok: !!j };
 }

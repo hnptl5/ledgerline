@@ -48,3 +48,16 @@ test("days to expiry for options", () => {
   const rows = byDte([opt("2026-12-15T15:00:00Z", "2026-12-15"), opt("2026-12-15T15:00:00Z", "2026-12-19"), ...ts], "America/New_York");
   assert.deepEqual(rows.map((r) => r.label), ["0 DTE (expiry day)", "2–7 days"]);
 });
+
+test("by playbook, with no-playbook last, and adherence inside one playbook", async () => {
+  const { byAdherence, byPlaybook } = await import("./reports.ts");
+  const mk = (net: number, playbookId?: string, checks: string[] = []) => {
+    const t = trade({ openedAt: "2026-12-14T04:00:00Z", closedAt: "2026-12-14T05:00:00Z", netPnl: net });
+    return { ...t, journal: { ...t.journal, playbookId, playbookChecks: checks } };
+  };
+  const ts2 = [mk(5, "p1", ["a", "b"]), mk(-2, "p1", ["a"]), mk(-1, "p1"), mk(3), mk(1, "gone")];
+  const rows = byPlaybook(ts2, new Map([["p1", "ORB"]]));
+  assert.deepEqual(rows.map((r) => [r.label, r.trades, r.net]), [["ORB", 3, 2], ["Removed playbook", 1, 1], ["No playbook", 1, 3]]);
+  const adh = byAdherence(ts2.slice(0, 3), [{ id: "a" }, { id: "b" }]);
+  assert.deepEqual(adh.map((r) => [r.label, r.net]), [["Every criterion met", 5], ["Some criteria missed", -2], ["Not checked", -1]]);
+});

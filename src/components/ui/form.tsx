@@ -5,7 +5,8 @@ import { Checkbox as RCheckbox, Switch as RSwitch } from "radix-ui";
 import { Check, ChevronDown, Minus } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-const control =
+/** Shared look of every text field; for bare inputs that label themselves with aria-label. */
+export const control =
   "w-full rounded-md bg-surface-sunken text-fg border border-border-input placeholder:text-subtle " +
   "hover:border-muted transition-colors duration-[var(--ll-duration-fast)] " +
   "disabled:opacity-50 disabled:cursor-not-allowed read-only:bg-surface " +

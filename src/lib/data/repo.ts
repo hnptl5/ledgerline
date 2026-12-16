@@ -7,12 +7,12 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, max } from "drizzle-orm";
 import { getDb, schema } from "../db/client.ts";
 import { attachFunding, groupTrades, tradeKey } from "../domain/grouping.ts";
-import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type TradeJournal, type TradingRule } from "../domain/types.ts";
+import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type Playbook, type TradeJournal, type TradingRule } from "../domain/types.ts";
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
 import { seal } from "../crypto/secrets.ts";
 
-const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule } = schema;
+const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule, playbook } = schema;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar date written YYYY-MM-DD. */
@@ -82,8 +82,20 @@ function toEvent(r: EventRow): CashEvent {
   };
 }
 
+function toJournal(j: typeof tradeJournal.$inferSelect): TradeJournal {
+  return {
+    tradeKey: j.tradeKey,
+    notes: j.notes,
+    tags: j.tags,
+    plannedStop: j.plannedStop ?? undefined,
+    plannedTarget: j.plannedTarget ?? undefined,
+    playbookId: j.playbookId ?? undefined,
+    playbookChecks: j.playbookChecks,
+  };
+}
+
 function emptyJournal(key: string): TradeJournal {
-  return { tradeKey: key, notes: "", tags: [] };
+  return { tradeKey: key, notes: "", tags: [], playbookChecks: [] };
 }
 
 /** Trade keys look like `accountId|symbol|openedAt`. */
@@ -116,12 +128,7 @@ export function forUser(userId: string) {
       db.select().from(tradeJournal).where(eq(tradeJournal.accountId, accountId)),
     ]);
     const fills = fillRows.map(toFill);
-    const journals = new Map<string, TradeJournal>(
-      journalRows.map((j) => [
-        j.tradeKey,
-        { tradeKey: j.tradeKey, notes: j.notes, tags: j.tags, plannedStop: j.plannedStop ?? undefined, plannedTarget: j.plannedTarget ?? undefined },
-      ]),
-    );
+    const journals = new Map<string, TradeJournal>(journalRows.map((j) => [j.tradeKey, toJournal(j)]));
     const sampleIds = new Set(fills.filter((f) => f.source === "seed").map((f) => f.id));
     const events = eventRows.map(toEvent);
     const grouped = groupTrades(fills, events);
@@ -168,21 +175,32 @@ export function forUser(userId: string) {
 
   async function updateJournal(
     key: string,
-    patch: Partial<Pick<TradeJournal, "notes" | "tags" | "plannedStop" | "plannedTarget">>,
+    patch: Partial<Pick<TradeJournal, "notes" | "tags" | "plannedStop" | "plannedTarget" | "playbookId" | "playbookChecks">>,
   ): Promise<TradeJournal | undefined> {
     const accountId = accountIdFromKey(key);
     if (!(await owns(accountId))) return undefined;
+    // A playbook must be the user's own; checks must be that playbook's criteria.
+    let pb: Playbook | undefined;
+    if (patch.playbookId) {
+      pb = await getPlaybook(patch.playbookId);
+      if (!pb) return undefined;
+    }
     const set: Partial<typeof tradeJournal.$inferInsert> = { updatedAt: new Date().toISOString() };
     if (patch.notes !== undefined) set.notes = patch.notes;
     if (patch.tags !== undefined) set.tags = patch.tags;
     if ("plannedStop" in patch) set.plannedStop = patch.plannedStop ?? null;
     if ("plannedTarget" in patch) set.plannedTarget = patch.plannedTarget ?? null;
+    if ("playbookId" in patch) {
+      set.playbookId = pb?.id ?? null;
+      const ids = new Set(pb?.criteria.map((c) => c.id) ?? []);
+      set.playbookChecks = [...new Set(patch.playbookChecks ?? [])].filter((id) => ids.has(id));
+    }
     const [row] = await db
       .insert(tradeJournal)
       .values({ accountId, tradeKey: key, notes: "", tags: [], ...set })
       .onConflictDoUpdate({ target: [tradeJournal.accountId, tradeJournal.tradeKey], set })
       .returning();
-    return { tradeKey: row.tradeKey, notes: row.notes, tags: row.tags, plannedStop: row.plannedStop ?? undefined, plannedTarget: row.plannedTarget ?? undefined };
+    return toJournal(row);
   }
 
   async function importCsvFile(accountId: string, fileName: string, text: string): Promise<ImportBatch> {
@@ -252,6 +270,65 @@ export function forUser(userId: string) {
     if (!ids.length) return [];
     const rows = await db.select({ id: brokerAccount.id }).from(brokerAccount).where(and(eq(brokerAccount.userId, userId), inArray(brokerAccount.id, ids)));
     return rows.map((r) => r.id);
+  }
+
+  /* Playbooks ---------------------------------------------------------- */
+
+  const toPlaybook = (r: typeof playbook.$inferSelect): Playbook => ({ id: r.id, name: r.name, description: r.description, criteria: r.criteria });
+
+  /** Active playbooks; with `includeArchived`, every one (for naming old trades). */
+  async function listPlaybooks(includeArchived = false): Promise<Playbook[]> {
+    const rows = await db
+      .select()
+      .from(playbook)
+      .where(includeArchived ? eq(playbook.userId, userId) : and(eq(playbook.userId, userId), isNull(playbook.archivedAt)))
+      .orderBy(asc(playbook.createdAt));
+    return rows.map(toPlaybook);
+  }
+
+  /** Includes archived ones, so old trades still show their setup's name. */
+  async function getPlaybook(id: string): Promise<Playbook | undefined> {
+    const [r] = await db.select().from(playbook).where(and(eq(playbook.id, id), eq(playbook.userId, userId))).limit(1);
+    return r ? toPlaybook(r) : undefined;
+  }
+
+  /** Criteria keep their ids when edited so trades' ticks survive; new lines get new ids. */
+  function cleanPlaybook(input: { name: string; description: string; criteria: { id?: string; text: string }[] }) {
+    const name = input.name.trim().replace(/\s+/g, " ").slice(0, 80);
+    const seen = new Set<string>();
+    const criteria = input.criteria
+      .map((c) => ({ id: c.id && /^c_[\w-]{1,64}$/.test(c.id) ? c.id : `c_${randomUUID()}`, text: c.text.trim().replace(/\s+/g, " ").slice(0, 200) }))
+      .filter((c) => c.text && !seen.has(c.id) && seen.add(c.id))
+      .slice(0, 30);
+    return { name, description: input.description.trim().slice(0, 5000), criteria };
+  }
+
+  async function createPlaybook(input: { name: string; description: string; criteria: { id?: string; text: string }[] }): Promise<Playbook | undefined> {
+    const v = cleanPlaybook(input);
+    if (!v.name) return undefined;
+    const [r] = await db.insert(playbook).values({ id: `p_${randomUUID()}`, userId, ...v }).returning();
+    return toPlaybook(r);
+  }
+
+  async function updatePlaybook(id: string, input: { name: string; description: string; criteria: { id?: string; text: string }[] }): Promise<Playbook | undefined> {
+    const v = cleanPlaybook(input);
+    if (!v.name) return undefined;
+    const [r] = await db
+      .update(playbook)
+      .set({ ...v, updatedAt: new Date().toISOString() })
+      .where(and(eq(playbook.id, id), eq(playbook.userId, userId)))
+      .returning();
+    return r ? toPlaybook(r) : undefined;
+  }
+
+  /** Archived, not deleted: trades keep their link and the setup's history. */
+  async function archivePlaybook(id: string): Promise<boolean> {
+    const r = await db
+      .update(playbook)
+      .set({ archivedAt: new Date().toISOString() })
+      .where(and(eq(playbook.id, id), eq(playbook.userId, userId)))
+      .returning({ id: playbook.id });
+    return r.length > 0;
   }
 
   /* Daily journal ------------------------------------------------------ */
@@ -335,7 +412,7 @@ export function forUser(userId: string) {
     return r.length > 0;
   }
 
-  return { getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {
