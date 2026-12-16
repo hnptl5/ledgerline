@@ -5,6 +5,9 @@ import { AccountSwitcher } from "@/components/shell/account-switcher";
 import { Skeleton } from "@/components/ui/display";
 import { getActiveAccount } from "@/lib/session";
 import { AutoSync } from "@/components/shell/auto-sync";
+import { LogOut } from "lucide-react";
+import { buttonClasses } from "@/components/ui/button";
+import { signOut } from "@/app/actions";
 
 async function HeaderAccount() {
   const { account, accounts } = await getActiveAccount();
@@ -30,6 +33,12 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           <Suspense fallback={<Skeleton className="h-10 w-48 rounded-md" />}>
             <HeaderAccount />
           </Suspense>
+          <form suppressHydrationWarning action={signOut} className="ml-auto">
+            <button suppressHydrationWarning type="submit" aria-label="Sign out" className={buttonClasses("ghost", "md", "px-3")}>
+              <LogOut aria-hidden className="size-4" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </form>
         </header>
         <Suspense fallback={null}>
           <AutoSync />
