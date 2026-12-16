@@ -12,45 +12,16 @@ import { listTrades, unmatchedFunding } from "@/lib/data/store";
 import { computeStats, dailyResults, equityCurve, localDate } from "@/lib/domain/stats";
 import { displaySymbol, displayZone, fmtDateTime } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
-import { cn } from "@/lib/cn";
+import { RangePicker, closedInRange, pickRange } from "@/components/shell/range-picker";
 
 export const metadata = { title: "Dashboard · Ledgerline" };
-
-const RANGES = [
-  { key: "7d", label: "7 days", days: 7 },
-  { key: "30d", label: "30 days", days: 30 },
-  { key: "90d", label: "90 days", days: 90 },
-  { key: "all", label: "All", days: Infinity },
-] as const;
-type RangeKey = (typeof RANGES)[number]["key"];
-
-function RangePicker({ current }: { current: RangeKey }) {
-  return (
-    <nav aria-label="Date range" className="flex rounded-md border border-border bg-surface p-0.5">
-      {RANGES.map((r) => (
-        <Link
-          key={r.key}
-          href={r.key === "30d" ? "/" : `/?range=${r.key}`}
-          aria-current={r.key === current ? "page" : undefined}
-          className={cn(
-            "rounded-sm px-3 py-1.5 text-sm",
-            r.key === current ? "bg-surface-raised font-semibold text-fg" : "text-muted hover:text-fg",
-          )}
-        >
-          {r.label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
 
 const dayLabel = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 async function DashboardBody({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const rangeKey = (RANGES.find((r) => r.key === sp.range)?.key ?? "30d") as RangeKey;
-  const range = RANGES.find((r) => r.key === rangeKey)!;
+  const range = pickRange(sp.range, "30d");
   const { account } = await getActiveAccount();
   const [all, loose] = await Promise.all([listTrades(account.id), unmatchedFunding(account.id)]);
   const cur = account.currency;
@@ -74,9 +45,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   }
 
   const today = localDate(new Date().toISOString(), zone);
-  const since =
-    range.days === Infinity ? "" : localDate(new Date(Date.now() - (range.days - 1) * 86_400_000).toISOString(), zone);
-  const inRange = all.filter((t) => t.closedAt && localDate(t.closedAt, zone) >= since);
+  const inRange = closedInRange(all, range, zone);
   const s = computeStats(inRange);
   const days = dailyResults(inRange, zone);
   const curve = equityCurve(inRange).map((p) => ({ label: dayLabel(localDate(p.time, zone)), value: p.equity }));
@@ -103,7 +72,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <RangePicker current={rangeKey} />
+        <RangePicker current={range.key} path="/" fallback="30d" />
         <p className="text-sm text-muted">
           {s.trades} closed trade{s.trades === 1 ? "" : "s"} · {formatMoney(s.fees, cur)} fees
           {s.funding !== 0 && <> · {formatMoney(s.funding, cur, { sign: true })} funding</>}
