@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Inbox, Upload } from "lucide-react";
+import { GitCompareArrows, Inbox, Upload } from "lucide-react";
 import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
 import { RangePicker, closedInRange, pickRange } from "@/components/shell/range-picker";
 import { Card, PnL, StatTile } from "@/components/ui/display";
@@ -9,7 +9,8 @@ import { buttonClasses } from "@/components/ui/button";
 import { getActiveAccount } from "@/lib/session";
 import { listPlaybooks, listTrades } from "@/lib/data/store";
 import { computeStats } from "@/lib/domain/stats";
-import { byDte, byHold, byHour, byMistake, byPlaybook, bySide, bySymbol, byTag, byWeekday } from "@/lib/domain/reports";
+import { byDte, byHold, byHour, byMistake, byPlaybook, byR, bySide, bySymbol, byTag, byWeekday, rSummary, streaks } from "@/lib/domain/reports";
+import { RValue, pct } from "./r-value";
 import { displayZone, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { Breakdown } from "./breakdown";
@@ -46,6 +47,9 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
   const hasOptions = trades.some((t) => t.option);
   const tagged = trades.some((t) => t.journal.tags.length);
   const zl = zoneLabel(zone);
+  const r = rSummary(trades);
+  const st = streaks(trades, zone);
+  const run = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -76,7 +80,82 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
         </div>
       </section>
 
+      <section aria-labelledby="r-heading" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="r-heading" className="text-lg text-fg">Results in R</h2>
+          <p className="text-xs text-subtle">
+            R = net P&amp;L ÷ what you planned to risk (entry to planned stop). {r.withStop} of {r.closed} trades have a planned stop.
+          </p>
+        </div>
+        {r.withStop === 0 ? (
+          <Card>
+            <p className="text-sm text-muted">
+              No trades in this range have a planned stop. Add one under <span className="text-fg">Plan</span> on a trade&apos;s page and its
+              result shows here in R, so trades of different sizes compare fairly.
+            </p>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <StatTile label="Average R" value={<RValue r={r.avgR} />} hint="Per trade with a stop" />
+            <StatTile label="Total R" value={<RValue r={r.totalR} />} hint={`Over ${run(r.withStop, "trade")}`} />
+            <StatTile
+              label="Average win / loss"
+              value={
+                <span className="flex flex-wrap gap-x-2">
+                  <RValue r={r.avgWinR} /> <span className="text-subtle">/</span> <RValue r={r.avgLossR} />
+                </span>
+              }
+              hint="In R"
+            />
+            <StatTile
+              label="Lost more than planned"
+              value={<span className="num">{r.pastStop}</span>}
+              hint={`Losses past −1R, of ${run(r.withStop, "trade")}`}
+            />
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="streaks-heading" className="flex flex-col gap-3">
+        <h2 id="streaks-heading" className="text-lg text-fg">Streaks</h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <StatTile
+            label="Longest winning run"
+            value={<span className="num">{run(st.longestWin, "trade")}</span>}
+            hint={`${run(st.longestGreenDays, "green day")} in a row`}
+            empty={!s.trades}
+          />
+          <StatTile
+            label="Longest losing run"
+            value={<span className="num">{run(st.longestLoss, "trade")}</span>}
+            hint={`${run(st.longestRedDays, "red day")} in a row`}
+            empty={!s.trades}
+          />
+          <StatTile
+            label="Trade after a loss"
+            value={st.afterLoss.avgNet == null ? <span className="text-subtle">—</span> : <PnL amount={st.afterLoss.avgNet} currency={cur} size="inherit" />}
+            hint={`Average; ${pct(st.afterLoss.winRate)} won, of ${run(st.afterLoss.trades, "trade")}`}
+            empty={!s.trades}
+          />
+          <StatTile
+            label="Trade after a win"
+            value={st.afterWin.avgNet == null ? <span className="text-subtle">—</span> : <PnL amount={st.afterWin.avgNet} currency={cur} size="inherit" />}
+            hint={`Average; ${pct(st.afterWin.winRate)} won, of ${run(st.afterWin.trades, "trade")}`}
+            empty={!s.trades}
+          />
+        </div>
+        {st.current.kind !== "none" && (
+          <p className="text-sm text-muted">
+            Right now: {st.current.length} {st.current.kind === "win" ? (st.current.length === 1 ? "win" : "wins") : st.current.length === 1 ? "loss" : "losses"} in a
+            row.
+          </p>
+        )}
+      </section>
+
       <div className="grid gap-6 xl:grid-cols-2">
+        {r.withStop > 0 && (
+          <Breakdown title="By result in R" group="Result" rows={byR(trades)} currency={cur} note="Trades with a planned stop" />
+        )}
         <Breakdown
           title="By playbook"
           group="Setup"
@@ -114,7 +193,15 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
 export default function ReportsPage({ searchParams }: PageProps<"/reports">) {
   return (
     <Page>
-      <PageHeader title="Reports" description="Break your results down to find what works and what costs you." />
+      <PageHeader
+        title="Reports"
+        description="Break your results down to find what works and what costs you."
+        actions={
+          <Link href="/reports/compare" className={buttonClasses("secondary")}>
+            <GitCompareArrows aria-hidden className="size-4" /> Compare
+          </Link>
+        }
+      />
       <Suspense fallback={<PageSkeleton rows={3} />}>
         <ReportsBody searchParams={searchParams} />
       </Suspense>

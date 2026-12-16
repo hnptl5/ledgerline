@@ -38,6 +38,7 @@ function start(fill: Fill, signedQty: number): Working {
       side: signedQty > 0 ? "long" : "short",
       openedAt: fill.time,
       maxQty: 0,
+      multiplier: fill.multiplier,
       avgEntry: 0,
       grossPnl: 0,
       fees: 0,

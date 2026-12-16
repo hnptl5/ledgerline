@@ -5,7 +5,7 @@ import type { Trade } from "./types.ts";
 
 let n = 0;
 const t = (opened: string, closed: string | undefined, net: number): Trade =>
-  ({ id: `t${++n}`, accountId: "a", symbol: "BTCUSD", instrument: "perpetual", side: "long", openedAt: opened, closedAt: closed, maxQty: 1, avgEntry: 1, grossPnl: net, fees: 0, funding: 0, netPnl: net, fillIds: [], closedByExpiry: false }) as Trade;
+  ({ id: `t${++n}`, accountId: "a", symbol: "BTCUSD", instrument: "perpetual", side: "long", openedAt: opened, closedAt: closed, maxQty: 1, multiplier: 1, avgEntry: 1, grossPnl: net, fees: 0, funding: 0, netPnl: net, fillIds: [], closedByExpiry: false }) as Trade;
 
 const Z = "UTC";
 const trades = [

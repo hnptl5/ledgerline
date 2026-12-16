@@ -80,6 +80,8 @@ export interface Trade {
   closedAt?: string; // undefined while open
   /** Largest absolute position held during the trade. */
   maxQty: number;
+  /** Units of underlying per 1 qty, from the opening fill (100 for US options). */
+  multiplier: number;
   avgEntry: number;
   avgExit?: number;
   grossPnl: number;

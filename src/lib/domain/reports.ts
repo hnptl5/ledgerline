@@ -151,3 +151,127 @@ export function byMistake<T extends Trade & { journal: { mistakes: string[] } }>
   const rows = rollup(ts, (t) => (t.journal.mistakes.length ? t.journal.mistakes.map((m) => ({ key: m, label: m })) : { key: "￿", label: "No mistakes logged" }));
   return [...rows.filter((r) => r.key !== "￿").sort((a, b) => a.net - b.net), ...rows.filter((r) => r.key === "￿")];
 }
+
+/* R-multiples ------------------------------------------------------------ */
+
+type WithStop = Trade & { journal: { plannedStop?: number } };
+
+/**
+ * Net P&L as a multiple of the money planned at risk (entry to planned stop,
+ * on the largest size held). Undefined without a stop or while open.
+ */
+export function rMultiple(t: WithStop): number | undefined {
+  const stop = t.journal.plannedStop;
+  if (!t.closedAt || stop == null) return undefined;
+  const risk = Math.abs(t.avgEntry - stop) * t.maxQty * (t.multiplier || 1);
+  return risk > 0 ? t.netPnl / risk : undefined;
+}
+
+/** Where a trade ended, in R. A loss of exactly 1R (stopped where planned) counts as "up to 1R". */
+export const R_BUCKETS: { label: string; test: (r: number) => boolean }[] = [
+  { label: "Lost 2R or more", test: (r) => r <= -2 },
+  { label: "Lost over 1R", test: (r) => r > -2 && r < -1.0001 },
+  { label: "Lost up to 1R", test: (r) => r >= -1.0001 && r < 0 },
+  { label: "Made under 1R", test: (r) => r >= 0 && r < 1 },
+  { label: "Made 1R to 2R", test: (r) => r >= 1 && r < 2 },
+  { label: "Made 2R or more", test: (r) => r >= 2 },
+];
+
+export interface RSummary {
+  closed: number;
+  withStop: number;
+  totalR: number;
+  avgR: number | null;
+  avgWinR: number | null;
+  avgLossR: number | null;
+  /** Losers that lost more than they planned to (below −1R). */
+  pastStop: number;
+}
+
+export function rSummary(ts: WithStop[]): RSummary {
+  const closed = ts.filter((t) => t.closedAt);
+  const rs = closed.map(rMultiple).filter((r): r is number => r !== undefined);
+  const wins = rs.filter((r) => r > 0), losses = rs.filter((r) => r < 0);
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null);
+  return {
+    closed: closed.length,
+    withStop: rs.length,
+    totalR: rs.reduce((s, r) => s + r, 0),
+    avgR: avg(rs),
+    avgWinR: avg(wins),
+    avgLossR: avg(losses),
+    pastStop: rs.filter((r) => r < -1.0001).length,
+  };
+}
+
+/** Trades with a planned stop, grouped by the R they ended at. */
+export function byR(ts: WithStop[]) {
+  return rollup(
+    ts.filter((t) => rMultiple(t) !== undefined),
+    (t) => {
+      const i = R_BUCKETS.findIndex((b) => b.test(rMultiple(t)!));
+      return { key: String(i), label: R_BUCKETS[i].label };
+    },
+    "key",
+  );
+}
+
+/* Streaks ---------------------------------------------------------------- */
+
+export interface Streaks {
+  longestWin: number;
+  longestLoss: number;
+  /** The run you're in now, by trade. */
+  current: { kind: "win" | "loss" | "none"; length: number };
+  longestGreenDays: number;
+  longestRedDays: number;
+  /** The trade right after a loss vs after a win (same day or not). */
+  afterLoss: { trades: number; winRate: number | null; avgNet: number | null };
+  afterWin: { trades: number; winRate: number | null; avgNet: number | null };
+}
+
+function runs(results: number[]) {
+  let longestWin = 0, longestLoss = 0, run = 0, kind: "win" | "loss" | "none" = "none";
+  for (const n of results) {
+    const k = n > 0 ? "win" : n < 0 ? "loss" : "none";
+    if (k === "none") {
+      run = 0;
+      kind = "none";
+      continue;
+    }
+    run = k === kind ? run + 1 : 1;
+    kind = k;
+    if (k === "win") longestWin = Math.max(longestWin, run);
+    else longestLoss = Math.max(longestLoss, run);
+  }
+  return { longestWin, longestLoss, current: { kind, length: kind === "none" ? 0 : run } };
+}
+
+/** Breakeven trades (and flat days) end a streak. */
+export function streaks(ts: Trade[], zone: string): Streaks {
+  const closed = ts.filter((t) => t.closedAt).sort((a, b) => (a.closedAt! < b.closedAt! ? -1 : a.closedAt! > b.closedAt! ? 1 : 0));
+  const byTrade = runs(closed.map((t) => t.netPnl));
+  const days = new Map<string, number>();
+  for (const t of closed) {
+    const d = localDate(t.closedAt!, zone);
+    days.set(d, (days.get(d) ?? 0) + t.netPnl);
+  }
+  const byDay = runs([...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, n]) => Math.round(n * 100) / 100));
+  const after = (pred: (n: number) => boolean) => {
+    const next = closed.slice(1).filter((_, i) => pred(closed[i].netPnl));
+    return {
+      trades: next.length,
+      winRate: next.length ? next.filter((t) => t.netPnl > 0).length / next.length : null,
+      avgNet: next.length ? next.reduce((s, t) => s + t.netPnl, 0) / next.length : null,
+    };
+  };
+  return {
+    longestWin: byTrade.longestWin,
+    longestLoss: byTrade.longestLoss,
+    current: byTrade.current,
+    longestGreenDays: byDay.longestWin,
+    longestRedDays: byDay.longestLoss,
+    afterLoss: after((n) => n < 0),
+    afterWin: after((n) => n > 0),
+  };
+}
