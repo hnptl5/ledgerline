@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { syncStale } from "@/lib/brokers/delta/sync";
+import { deltaSyncHere, syncStale } from "@/lib/brokers/delta/sync";
 
 /** Vercel Cron calls this with `Authorization: Bearer <CRON_SECRET>`. */
 function authorised(header: string | null): boolean {
@@ -14,6 +14,7 @@ export async function GET(request: Request) {
   if (!authorised(request.headers.get("authorization"))) {
     return Response.json({ error: "unauthorised" }, { status: 401 });
   }
+  if (!deltaSyncHere()) return Response.json({ ok: true, accountsSynced: 0, note: "Delta syncs from your computer" });
   const synced = await syncStale({ minutes: 10 });
-  return Response.json({ ok: true, accountsSynced: synced });
+  return Response.json({ ok: true, accountsSynced: synced.length });
 }

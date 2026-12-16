@@ -10,7 +10,9 @@
     "dev:local": "node scripts/dev-local.mjs",
     "test": "node --env-file-if-exists=.env.local --conditions=react-server --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs"
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/migrate.mjs",
+    "delta:sync": "node --conditions=react-server --env-file=.env.sync scripts/sync-delta.ts --now",
+    "delta:key": "node --conditions=react-server --env-file=.env.sync scripts/set-delta-key.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

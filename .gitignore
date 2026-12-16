@@ -43,3 +43,6 @@ next-env.d.ts
 # local fake data store (dev only)
 /.data/
 !.env.example
+
+# local sync logs
+/logs/

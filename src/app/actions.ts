@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
 import { addRule, archivePlaybook, bulkUpdate, saveGoals, updateAccount, addAccount, relabel, addShot, setShotCaption, deleteShot, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
-import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
+import { deltaSyncHere, syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
   if (!(await getAccount(id))) return;
@@ -98,6 +98,8 @@ export async function saveDeltaKey(_prev: DeltaKeyState, form: FormData): Promis
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(apiKey) || !/^[A-Za-z0-9_-]{8,256}$/.test(apiSecret)) {
     return { status: "error", message: "Paste the API key and secret exactly as Delta shows them." };
   }
+  if (!deltaSyncHere())
+    return { status: "error", message: "Delta only accepts keys from whitelisted Indian IP addresses, so the key is changed on your own computer: run npm run delta:key there." };
   const test = await testDeltaKey({ apiKey, apiSecret });
   if (!test.ok) return { status: "error", message: test.error };
   if (!(await setDeltaKey(account.id, { apiKey, apiSecret }))) return { status: "error", message: "Couldn't save the key." };
@@ -115,7 +117,7 @@ export async function removeDeltaKey() {
 export async function syncNow() {
   const { account } = await getActiveAccount();
   // getActiveAccount only returns accounts the signed-in user owns.
-  if (account.connector === "delta_india") await syncDeltaAccount(account.id);
+  if (account.connector === "delta_india" && deltaSyncHere()) await syncDeltaAccount(account.id);
   refreshAll();
 }
 

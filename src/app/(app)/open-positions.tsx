@@ -103,7 +103,7 @@ export function OpenPositions({
         {syncFailed ? " (the last one failed, so this may be out of date)" : syncedAt ? ` (${ago(syncedAt)})` : ""}
         {" · "}
         <Link href="/import" className="text-accent hover:underline">
-          Sync now
+          Sync status
         </Link>
       </p>
     </Card>

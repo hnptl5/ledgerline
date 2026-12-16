@@ -149,8 +149,19 @@ async function staleAccounts(minutes: number, userId?: string): Promise<string[]
   return out;
 }
 
-export async function syncStale(opts: { userId?: string; minutes?: number } = {}): Promise<number> {
+export async function syncStale(opts: { userId?: string; minutes?: number } = {}) {
   const ids = await staleAccounts(opts.minutes ?? STALE_MINUTES, opts.userId);
-  for (const id of ids) await syncDeltaAccount(id);
-  return ids.length;
+  const results = [];
+  for (const id of ids) results.push({ accountId: id, ...(await syncDeltaAccount(id)) });
+  return results;
+}
+
+/**
+ * Delta India only accepts API keys from whitelisted Indian IP addresses, so
+ * the hosted server (Vercel, Singapore) can't sync; your own computer does,
+ * with scripts/sync-delta.ts. Set DELTA_SERVER_SYNC=on once the server has a
+ * fixed Indian IP that's whitelisted on the key.
+ */
+export function deltaSyncHere(): boolean {
+  return !process.env.VERCEL || process.env.DELTA_SERVER_SYNC === "on";
 }

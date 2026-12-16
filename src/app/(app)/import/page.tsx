@@ -6,6 +6,7 @@ import { Banner, EmptyState } from "@/components/ui/feedback";
 import { getActiveAccount } from "@/lib/session";
 import { connection, listImports } from "@/lib/data/store";
 import { DeltaConnectedActions, DeltaKeyForm } from "./delta-connect";
+import { deltaSyncHere } from "@/lib/brokers/delta/sync";
 import { fmtDateTime, zoneLabel } from "@/lib/display";
 import { ImportForm } from "./import-form";
 
@@ -17,6 +18,7 @@ async function ImportBody() {
   const zone = account.timeZone;
   const delta = account.connector === "delta_india";
   const conn = delta ? await connection(account.id) : undefined;
+  const here = deltaSyncHere();
 
   return (
     <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
@@ -41,11 +43,15 @@ async function ImportBody() {
           {!delta && (
             <p className="text-sm text-muted">Connect Schwab once and new trades arrive on their own. Schwab asks you to log in again every 7 days.</p>
           )}
-          {delta && !conn?.connected && <DeltaKeyForm />}
+          {delta && !conn?.connected && (here ? <DeltaKeyForm /> : (
+            <p className="text-sm text-muted">Delta only accepts your key from your whitelisted IP, so it's added on your own computer: run npm run delta:key there.</p>
+          ))}
           {delta && conn?.connected && (
             <>
               <p className="text-sm text-muted">
-                New fills are fetched when you open Ledgerline (at most every 15 minutes) and on a schedule once it&apos;s online.
+                {here
+                  ? "New fills are fetched when you open Ledgerline, at most every 15 minutes."
+                  : "Delta only accepts your key from whitelisted Indian IP addresses, so your own computer syncs Delta every 15 minutes and this site shows the result."}
               </p>
               {conn.lastRun ? (
                 <Banner tone={conn.lastRun.status === "error" ? "danger" : conn.lastRun.error ? "warning" : "info"}>
@@ -59,7 +65,7 @@ async function ImportBody() {
               ) : (
                 <p className="text-sm text-muted">No sync yet.</p>
               )}
-              <DeltaConnectedActions />
+              <DeltaConnectedActions canSync={here} />
             </>
           )}
         </Card>

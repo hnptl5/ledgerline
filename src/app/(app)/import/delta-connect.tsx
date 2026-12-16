@@ -37,14 +37,20 @@ export function DeltaKeyForm() {
   );
 }
 
-export function DeltaConnectedActions() {
+export function DeltaConnectedActions({ canSync = true }: { canSync?: boolean }) {
   const [pending, start] = useTransition();
   const [removing, startRemove] = useTransition();
   return (
     <div className="flex flex-wrap gap-3">
-      <Button variant="secondary" loading={pending} onClick={() => start(() => syncNow())}>
-        {pending ? "Syncing" : "Sync now"}
-      </Button>
+      {canSync ? (
+        <Button variant="secondary" loading={pending} onClick={() => start(() => syncNow())}>
+          {pending ? "Syncing" : "Sync now"}
+        </Button>
+      ) : (
+        <Button variant="secondary" loading={pending} onClick={() => start(() => syncNow())}>
+          {pending ? "Refreshing" : "Refresh"}
+        </Button>
+      )}
       <Button
         variant="ghost"
         loading={removing}
