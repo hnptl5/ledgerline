@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Brand, NavLinks } from "@/components/shell/nav";
+import { Brand, Credit, NavLinks } from "@/components/shell/nav";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { AccountSwitcher } from "@/components/shell/account-switcher";
 import { Skeleton } from "@/components/ui/display";
@@ -22,6 +22,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <nav aria-label="Main">
           <NavLinks />
         </nav>
+        <Credit className="mt-auto pb-1" />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-[var(--ll-layout-header)] items-center gap-3 border-b border-border bg-bg/95 px-4 backdrop-blur md:px-6">

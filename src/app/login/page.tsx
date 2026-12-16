@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { Brand } from "@/components/shell/nav";
+import { Brand, Credit } from "@/components/shell/nav";
 import { Card, Skeleton } from "@/components/ui/display";
 import { getUser } from "@/lib/auth/session";
 import { hasAnyUser } from "@/lib/auth/users";
@@ -36,6 +36,7 @@ export default function LoginPage() {
             <LoginBody />
           </Suspense>
         </Card>
+        <Credit className="text-center" />
       </div>
     </main>
   );

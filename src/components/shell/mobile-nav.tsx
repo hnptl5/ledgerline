@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Dialog as RDialog } from "radix-ui";
 import { Menu, X } from "lucide-react";
-import { Brand, NavLinks } from "./nav";
+import { Brand, Credit, NavLinks } from "./nav";
 
 export function MobileNav() {
   const [open, setOpen] = useState(false);
@@ -32,6 +32,7 @@ export function MobileNav() {
           <nav aria-label="Main">
             <NavLinks onNavigate={() => setOpen(false)} />
           </nav>
+          <Credit className="mt-auto pb-1" />
         </RDialog.Content>
       </RDialog.Portal>
     </RDialog.Root>

@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "2mb" } },
   partialPrefetching: true,
   poweredByHeader: false,
+  // The dev-only badge sits bottom-left by default, over the sidebar credit.
+  devIndicators: { position: "bottom-right" },
   async headers() {
     return [
       {

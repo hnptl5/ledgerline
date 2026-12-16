@@ -86,3 +86,21 @@ export function Brand() {
     </Link>
   );
 }
+
+/** Maker's credit, shown quietly at the bottom of the menu and the sign-in page. */
+export function Credit({ className = "" }: { className?: string }) {
+  return (
+    <p className={`px-3 text-xs text-muted ${className}`}>
+      Built by{" "}
+      <a
+        href="https://hknextgens.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-medium text-fg underline-offset-4 hover:underline"
+      >
+        HK NextGens
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </p>
+  );
+}
