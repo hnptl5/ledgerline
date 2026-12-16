@@ -8,7 +8,8 @@ import { buttonClasses } from "@/components/ui/button";
 import { CalendarMonth } from "@/components/ui/calendar-month";
 import { EquityChart, PnlBars } from "@/components/ui/charts";
 import { getActiveAccount } from "@/lib/session";
-import { listTrades, unmatchedFunding } from "@/lib/data/store";
+import { getGoals, listTrades, unmatchedFunding } from "@/lib/data/store";
+import { checkDay } from "@/lib/domain/goals";
 import { computeStats, dailyResults, equityCurve, localDate } from "@/lib/domain/stats";
 import { displaySymbol, displayZone, fmtDateTime } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
@@ -23,7 +24,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   const sp = await searchParams;
   const range = pickRange(sp.range, "30d");
   const { account } = await getActiveAccount();
-  const [all, loose] = await Promise.all([listTrades(account.id), unmatchedFunding(account.id)]);
+  const [all, loose, goals] = await Promise.all([listTrades(account.id), unmatchedFunding(account.id), getGoals(account.id)]);
   const cur = account.currency;
   const zone = displayZone(account);
 
@@ -54,6 +55,10 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   const recent = all.slice(0, 6);
   const sample = all.every((t) => t.sample);
   const pf = s.profitFactor;
+  const todayLimits = checkDay(all, today, zone, goals).checks.filter((c) => c.kind !== "dailyProfitGoal");
+  const broken = todayLimits.filter((c) => c.status === "broken");
+  const near = todayLimits.filter((c) => c.status === "near");
+  const names = (cs: typeof todayLimits) => cs.map((c) => c.label.toLowerCase()).join(" and ");
 
   return (
     <div className="flex flex-col gap-6">
@@ -61,6 +66,18 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         <Banner tone="info" action={<Link href="/settings" className="text-sm font-semibold text-accent hover:underline">Manage</Link>}>
           You're looking at made-up sample trades. Import your own and clear these in Settings.
         </Banner>
+      )}
+
+      {broken.length > 0 ? (
+        <Banner tone="danger" action={<Link href="/goals" className="text-sm font-semibold text-accent hover:underline">Goals</Link>}>
+          Today you&apos;ve gone past your {names(broken)}. That&apos;s the limit you set for yourself.
+        </Banner>
+      ) : (
+        near.length > 0 && (
+          <Banner tone="warning" action={<Link href="/goals" className="text-sm font-semibold text-accent hover:underline">Goals</Link>}>
+            You&apos;re close to today&apos;s {names(near)}.
+          </Banner>
+        )
       )}
 
       {loose.count > 0 && (

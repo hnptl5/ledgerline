@@ -181,3 +181,14 @@ test("bulk tag, mistake and playbook; filters by side, playbook and mistake; oth
   assert.equal((await A.listTrades(tos.id, { tag: "intruder" })).length, 0);
   assert.equal(await A.bulkUpdate(keys, { playbookId: (await B.createPlaybook({ name: "theirs", description: "", criteria: [] }))!.id }), 0);
 });
+
+test("goals: per account, owner only, bad values cleared", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const acc = (await A.listAccounts())[0];
+  assert.deepEqual(await A.getGoals(acc.id), {});
+  const g = await A.saveGoals(acc.id, { dailyMaxLoss: 1000.456, maxTradesPerDay: 5, maxLossPerTrade: -3, monthlyGoal: Number.NaN });
+  assert.deepEqual(g, { dailyMaxLoss: 1000.46, maxTradesPerDay: 5 });
+  assert.equal(await B.saveGoals(acc.id, { dailyMaxLoss: 1 }), undefined);
+  assert.deepEqual(await B.getGoals(acc.id), {});
+  assert.deepEqual(await A.saveGoals(acc.id, {}), {}, "saving blanks turns goals off");
+});

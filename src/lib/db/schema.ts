@@ -113,6 +113,16 @@ export const tradeJournal = pgTable(
   (t) => [primaryKey({ columns: [t.accountId, t.tradeKey] })],
 );
 
+export const accountGoal = pgTable("account_goal", {
+  accountId: text("account_id").primaryKey(),
+  dailyMaxLoss: num("daily_max_loss"),
+  maxLossPerTrade: num("max_loss_per_trade"),
+  maxTradesPerDay: integer("max_trades_per_day"),
+  dailyProfitGoal: num("daily_profit_goal"),
+  monthlyGoal: num("monthly_goal"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
 export const playbook = pgTable("playbook", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),

@@ -10,6 +10,7 @@ import {
   ListOrdered,
   NotebookPen,
   Settings,
+  Target,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -22,6 +23,7 @@ export const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/reports", label: "Reports", icon: ChartColumn },
   { href: "/playbooks", label: "Playbooks", icon: BookOpen },
+  { href: "/goals", label: "Goals", icon: Target },
   { href: "/import", label: "Import", icon: Upload },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

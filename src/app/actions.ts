@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { addRule, archivePlaybook, bulkUpdate, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { addRule, archivePlaybook, bulkUpdate, saveGoals, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
 import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
@@ -231,4 +231,26 @@ export async function bulkEdit(_prev: BulkState, form: FormData): Promise<BulkSt
     status: "done",
     message: `Updated ${n} trade${n === 1 ? "" : "s"}${skipped ? `; ${skipped} already had it` : ""}.`,
   };
+}
+
+/* Goals ------------------------------------------------------------------ */
+
+export type GoalsState = { status: "idle" } | { status: "saved" } | { status: "error"; message: string };
+
+export async function saveGoalsForm(_prev: GoalsState, form: FormData): Promise<GoalsState> {
+  const { account } = await getActiveAccount();
+  const fields = ["dailyMaxLoss", "maxLossPerTrade", "maxTradesPerDay", "dailyProfitGoal", "monthlyGoal"] as const;
+  const values: Record<string, number | undefined> = {};
+  for (const f of fields) {
+    const raw = String(form.get(f) ?? "").replace(/[,\s₹$]/g, "");
+    if (!raw) continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return { status: "error", message: "Use positive numbers, or leave a box empty to turn that goal off." };
+    if (f === "maxTradesPerDay" && !Number.isInteger(n)) return { status: "error", message: "Max trades a day has to be a whole number." };
+    values[f] = n;
+  }
+  const saved = await saveGoals(account.id, values);
+  if (!saved) return { status: "error", message: "Your goals couldn't be saved. Reload the page and try again." };
+  refreshAll();
+  return { status: "saved" };
 }

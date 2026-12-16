@@ -11,8 +11,9 @@ import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch,
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
 import { seal } from "../crypto/secrets.ts";
+import type { Goals } from "../domain/goals.ts";
 
-const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule, playbook } = schema;
+const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule, playbook, accountGoal } = schema;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar date written YYYY-MM-DD. */
@@ -351,6 +352,38 @@ export function forUser(userId: string) {
     return rows.map((r) => r.id);
   }
 
+  /* Goals --------------------------------------------------------------- */
+
+  async function getGoals(accountId: string): Promise<Goals> {
+    if (!(await owns(accountId))) return {};
+    const [r] = await db.select().from(accountGoal).where(eq(accountGoal.accountId, accountId)).limit(1);
+    if (!r) return {};
+    const g: Goals = {};
+    if (r.dailyMaxLoss != null) g.dailyMaxLoss = r.dailyMaxLoss;
+    if (r.maxLossPerTrade != null) g.maxLossPerTrade = r.maxLossPerTrade;
+    if (r.maxTradesPerDay != null) g.maxTradesPerDay = r.maxTradesPerDay;
+    if (r.dailyProfitGoal != null) g.dailyProfitGoal = r.dailyProfitGoal;
+    if (r.monthlyGoal != null) g.monthlyGoal = r.monthlyGoal;
+    return g;
+  }
+
+  /** Blank or non-positive values clear that goal. */
+  async function saveGoals(accountId: string, g: Goals): Promise<Goals | undefined> {
+    if (!(await owns(accountId))) return undefined;
+    const money = (v: number | undefined) => (v != null && Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null);
+    const count = (v: number | undefined) => (v != null && Number.isInteger(v) && v >= 1 && v <= 1000 ? v : null);
+    const set = {
+      dailyMaxLoss: money(g.dailyMaxLoss),
+      maxLossPerTrade: money(g.maxLossPerTrade),
+      maxTradesPerDay: count(g.maxTradesPerDay),
+      dailyProfitGoal: money(g.dailyProfitGoal),
+      monthlyGoal: money(g.monthlyGoal),
+      updatedAt: new Date().toISOString(),
+    };
+    await db.insert(accountGoal).values({ accountId, ...set }).onConflictDoUpdate({ target: accountGoal.accountId, set });
+    return getGoals(accountId);
+  }
+
   /* Playbooks ---------------------------------------------------------- */
 
   const toPlaybook = (r: typeof playbook.$inferSelect): Playbook => ({ id: r.id, name: r.name, description: r.description, criteria: r.criteria });
@@ -491,7 +524,7 @@ export function forUser(userId: string) {
     return r.length > 0;
   }
 
-  return { listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { getGoals, saveGoals, listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {

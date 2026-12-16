@@ -7,6 +7,7 @@ import { Banner, EmptyState, ErrorState } from "@/components/ui/feedback";
 import { Dialog, DialogClose, Tabs, Tooltip } from "@/components/ui/overlay";
 import { CalendarMonth } from "@/components/ui/calendar-month";
 import { FileDrop } from "@/components/ui/file-drop";
+import { LimitMeter } from "@/components/ui/limit-meter";
 
 export const metadata = { title: "Design system · Ledgerline" };
 
@@ -127,6 +128,15 @@ export default function DesignPage() {
           <StatTile label="Profit factor" loading />
           <StatTile label="Expectancy" empty />
         </div>
+      </Section>
+
+      <Section title="Limits and goals">
+        <Card className="grid gap-5 sm:grid-cols-2">
+          <LimitMeter currency="INR" check={{ kind: "dailyMaxLoss", label: "Daily max loss", limit: 2000, value: 600, status: "ok" }} />
+          <LimitMeter currency="INR" check={{ kind: "maxLossPerTrade", label: "Max loss per trade", limit: 500, value: 430, status: "near" }} />
+          <LimitMeter currency="INR" check={{ kind: "maxTradesPerDay", label: "Max trades a day", limit: 5, value: 7, status: "broken" }} />
+          <LimitMeter currency="INR" check={{ kind: "dailyProfitGoal", label: "Daily profit goal", limit: 1500, value: 1820, status: "reached" }} />
+        </Card>
       </Section>
 
       <Section title="Badges and tags">

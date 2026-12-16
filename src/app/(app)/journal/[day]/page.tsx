@@ -6,7 +6,9 @@ import { Page, PageSkeleton } from "@/components/shell/page";
 import { shiftDay } from "@/components/shell/month-nav";
 import { Badge, Card, PnL, StatTile } from "@/components/ui/display";
 import { getActiveAccount } from "@/lib/session";
-import { getJournalDay, listRules, listTrades } from "@/lib/data/store";
+import { getGoals, getJournalDay, listRules, listTrades } from "@/lib/data/store";
+import { checkDay } from "@/lib/domain/goals";
+import { LimitMeter } from "@/components/ui/limit-meter";
 import { isDay } from "@/lib/data/repo";
 import { computeStats, localDate } from "@/lib/domain/stats";
 import { displaySymbol, displayZone, fmtTime, zoneLabel } from "@/lib/display";
@@ -28,7 +30,8 @@ async function DayBody({ params }: { params: Promise<{ day: string }> }) {
   const zone = displayZone(account);
   const cur = account.currency;
   const today = localDate(new Date().toISOString(), zone);
-  const [all, entry, rules] = await Promise.all([listTrades(account.id), getJournalDay(account.id, day), listRules()]);
+  const [all, entry, rules, goals] = await Promise.all([listTrades(account.id), getJournalDay(account.id, day), listRules(), getGoals(account.id)]);
+  const limits = checkDay(all, day, zone, goals).checks;
   const trades = all.filter((t) => t.closedAt && localDate(t.closedAt, zone) === day).sort((a, b) => (a.openedAt < b.openedAt ? -1 : 1));
   const s = computeStats(trades);
 
@@ -67,6 +70,19 @@ async function DayBody({ params }: { params: Promise<{ day: string }> }) {
           <DayForm key={`${account.id}:${day}`} day={day} entry={entry} rules={rules} />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
+          {limits.length > 0 && (
+            <Card className="flex flex-col gap-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-lg text-fg">Limits</h2>
+                <Link href="/goals" className="text-sm text-accent hover:underline">
+                  Edit goals
+                </Link>
+              </div>
+              {limits.map((c) => (
+                <LimitMeter key={c.kind} check={c} currency={cur} />
+              ))}
+            </Card>
+          )}
           <Card className="flex flex-col gap-1 p-0 md:p-0">
             <div className="flex items-baseline justify-between gap-2 px-4 pt-4 md:px-5">
               <h2 className="text-lg text-fg">Trades</h2>

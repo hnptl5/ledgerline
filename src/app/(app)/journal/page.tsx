@@ -7,7 +7,8 @@ import { Badge, Card, PnL } from "@/components/ui/display";
 import { EmptyState } from "@/components/ui/feedback";
 import { buttonClasses } from "@/components/ui/button";
 import { getActiveAccount } from "@/lib/session";
-import { listJournalDays, listRules, listTrades } from "@/lib/data/store";
+import { getGoals, listJournalDays, listRules, listTrades } from "@/lib/data/store";
+import { checkDay } from "@/lib/domain/goals";
 import { dailyResults, localDate } from "@/lib/domain/stats";
 import { displayZone } from "@/lib/display";
 import { RulesCard } from "./rules-card";
@@ -25,7 +26,7 @@ async function JournalBody({ searchParams }: { searchParams: Promise<Record<stri
   const month = pickMonth(sp.month, today.slice(0, 7));
   const from = `${month}-01`;
   const to = shiftDay(`${shiftMonth(month, 1)}-01`, -1);
-  const [trades, entries, rules] = await Promise.all([listTrades(account.id), listJournalDays(account.id, from, to), listRules()]);
+  const [trades, entries, rules, goals] = await Promise.all([listTrades(account.id), listJournalDays(account.id, from, to), listRules(), getGoals(account.id)]);
 
   const results = new Map(dailyResults(trades, zone).filter((d) => d.date >= from && d.date <= to).map((d) => [d.date, d]));
   const byDay = new Map(entries.map((e) => [e.day, e]));
@@ -65,6 +66,7 @@ async function JournalBody({ searchParams }: { searchParams: Promise<Record<stri
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-fg">{dayLabel(day)}</span>
                         {day === today && <Badge tone="accent">Today</Badge>}
+                        {r && checkDay(trades, day, zone, goals).broken && <Badge tone="loss">Limit broken</Badge>}
                         {e?.plan && <Badge>Plan</Badge>}
                         {e?.review && <Badge>Review</Badge>}
                         {e?.rating && <Badge>Process {e.rating}/5</Badge>}
