@@ -257,3 +257,24 @@ test("screenshots: trade and day, owner only, type sniffed, limits", opts, async
   assert.equal(await A.deleteShot(id), true);
   assert.equal((await A.listShots({ tradeKey: key })).length, 0);
 });
+
+test("Robinhood: a CSV skips trades the connector already brought in", opts, async () => {
+  const { executionsToFills } = await import("../brokers/robinhood/executions.ts");
+  const A = repo.forUser(a);
+  const acc = await A.addAccount({ name: `RH ${run}`, connector: "robinhood_csv" });
+  assert.ok("id" in acc);
+  // Two of the sample report's fills, as the connector gives them (exact time, Robinhood id).
+  const { fills } = executionsToFills(
+    [
+      { id: `x1-${run}`, symbol: "WIDG", side: "buy", qty: 2, price: 20, fee: 0, time: "2026-03-02T15:01:02.000Z" },
+      { id: `x2-${run}`, symbol: "WIDG", side: "sell", qty: 2.5, price: 21, fee: 0.01, time: "2026-03-03T16:00:00.000Z" },
+    ],
+    acc.id,
+  );
+  assert.equal((await repo.saveFills(acc.id, { source: "api" }, { fills, events: [], warnings: [] })).fillsAdded, 2);
+  const csv = readFileSync(new URL("../importers/__fixtures__/robinhood-sample.csv", import.meta.url), "utf8");
+  const batch = await A.importCsvFile(acc.id, "rh.csv", csv);
+  assert.equal(batch.fillsFound, 4, "6 fills in the report, 2 already here");
+  assert.equal(batch.fillsAdded, 4);
+  assert.ok(batch.warnings.some((w) => /2 trades were already here/.test(w)));
+});

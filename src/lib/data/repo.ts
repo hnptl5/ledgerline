@@ -11,6 +11,7 @@ import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch,
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
 import { looksLikeRobinhoodCsv, parseRobinhoodCsv } from "../importers/robinhood-csv.ts";
+import { matchTimes } from "../importers/robinhood-times.ts";
 import { seal } from "../crypto/secrets.ts";
 import type { Goals } from "../domain/goals.ts";
 import { isDisplayZone, NEW_ACCOUNT_BROKERS } from "../domain/zones.ts";
@@ -287,6 +288,23 @@ export function forUser(userId: string) {
     return toJournal(row);
   }
 
+  /** Robinhood rows already brought in through the connector (exact times) aren't added again from a CSV. */
+  async function skipConnectorFills<T extends { fills: Omit<Fill, "id">[]; warnings: string[] }>(accountId: string, parsed: T): Promise<T> {
+    const have = await db.select().from(fill).where(and(eq(fill.accountId, accountId), eq(fill.source, "api")));
+    if (!have.length) return parsed;
+    const execs = have.map((r) => ({ symbol: r.symbol, side: r.side as "buy" | "sell", qty: Number(r.qty), price: Number(r.price), time: new Date(r.time).toISOString() }));
+    const refs = parsed.fills.map((f, i) => ({ id: String(i), symbol: f.symbol, side: f.side, qty: f.qty, price: f.price, time: f.time }));
+    const { unmatched } = matchTimes(refs, execs);
+    const keep = new Set(unmatched.map((u) => Number(u.id)));
+    const skipped = parsed.fills.length - keep.size;
+    if (!skipped) return parsed;
+    return {
+      ...parsed,
+      fills: parsed.fills.filter((_, i) => keep.has(i)),
+      warnings: [`${skipped} trade${skipped === 1 ? " was" : "s were"} already here from the Robinhood connector (with exact times), so ${skipped === 1 ? "it was" : "they were"} skipped.`, ...parsed.warnings.filter((w) => !/no times/.test(w) || keep.size > 0)],
+    };
+  }
+
   async function importCsvFile(accountId: string, fileName: string, text: string): Promise<ImportBatch> {
     const account = await getAccount(accountId);
     if (!account) throw new Error("Unknown account");
@@ -297,6 +315,7 @@ export function forUser(userId: string) {
       if (!looksLikeDeltaCsv(text) && d.fills.length === 0) parsed.warnings = ["This doesn't look like a Delta trade history CSV."];
     } else if (account.connector === "robinhood_csv") {
       parsed = parseRobinhoodCsv(text, accountId);
+      parsed = await skipConnectorFills(accountId, parsed);
     } else {
       parsed = parseTosStatement(text, accountId, account.timeZone);
       if (looksLikeRobinhoodCsv(text)) parsed.warnings = ["This is a Robinhood report. Switch to your Robinhood account (or add one in Settings), then import it there."];
