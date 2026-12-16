@@ -3,8 +3,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 const BASE = "https://api.india.delta.exchange";
-const EVERY_MS = 3000;
-const SYMBOL_RE = /^[A-Z0-9_-]{2,40}$/;
+const EVERY_MS = { delta: 3000, stocks: 15_000 };
+const SYMBOL_RE = { delta: /^[A-Z0-9_-]{2,40}$/, stocks: /^[A-Z][A-Z0-9.]{0,9}$/ };
+type Source = keyof typeof EVERY_MS;
 
 export interface LivePrice {
   /** Mark price in the account's currency (Delta's USD × rate). */
@@ -16,6 +17,8 @@ export interface LivePrice {
 interface Snapshot {
   prices: Record<string, LivePrice>;
   failed: boolean;
+  /** Stock prices need a FINNHUB_API_KEY on the server. */
+  notConfigured?: boolean;
 }
 
 /** One polling loop per symbol set, shared by every component that asks for it. */
@@ -28,7 +31,8 @@ const feeds = new Map<string, Feed>();
 const EMPTY: Snapshot = { prices: {}, failed: false };
 
 function startFeed(key: string, feed: Feed) {
-  const [rateText, list] = key.split("|");
+  const [source, rateText, list] = key.split("|") as [Source, string, string];
+  const every = EVERY_MS[source];
   const rate = Number(rateText);
   const symbols = list.split(",");
   let stopped = false;
@@ -41,7 +45,23 @@ function startFeed(key: string, feed: Feed) {
 
   async function tick() {
     if (stopped) return;
-    if (document.visibilityState === "visible") {
+    if (document.visibilityState === "visible" && source === "stocks") {
+      let got: Record<string, LivePrice> = {};
+      try {
+        const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(list)}`, { cache: "no-store" });
+        if (res.status === 503) {
+          publish({ prices: {}, failed: false, notConfigured: true });
+          stopped = true;
+          return;
+        }
+        if (res.ok) got = ((await res.json()) as { prices?: Record<string, LivePrice> }).prices ?? {};
+      } catch {}
+      if (stopped) return;
+      if (Object.keys(got).length) {
+        misses = 0;
+        publish({ prices: { ...feed.snap.prices, ...got }, failed: false });
+      } else if (++misses === 3) publish({ ...feed.snap, failed: true });
+    } else if (document.visibilityState === "visible") {
       const got: Record<string, LivePrice> = {};
       await Promise.all(
         symbols.map(async (s) => {
@@ -61,7 +81,7 @@ function startFeed(key: string, feed: Feed) {
       } else if (++misses === 3) publish({ ...feed.snap, failed: true });
     }
     // Back off while Delta isn't answering.
-    timer = setTimeout(tick, misses >= 3 ? EVERY_MS * 5 : EVERY_MS);
+    timer = setTimeout(tick, misses >= 3 ? every * 5 : every);
   }
   const onVisible = () => {
     if (document.visibilityState === "visible") {
@@ -101,8 +121,20 @@ function subscribe(key: string, cb: () => void) {
  * seconds while the tab is visible and pauses when it is hidden.
  */
 export function useDeltaPrices(symbols: string[], rate: number): Snapshot {
-  const list = [...new Set(symbols.filter((s) => SYMBOL_RE.test(s)))].sort().join(",");
-  const key = list && rate > 0 ? `${rate}|${list}` : "";
+  return useFeed("delta", symbols, rate);
+}
+
+/**
+ * Latest US stock prices through Ledgerline's own /api/quotes (Finnhub on the
+ * server, key never in the browser). Every 15 s while the tab is visible.
+ */
+export function useStockPrices(symbols: string[]): Snapshot {
+  return useFeed("stocks", symbols, 1);
+}
+
+function useFeed(source: Source, symbols: string[], rate: number): Snapshot {
+  const list = [...new Set(symbols.filter((s) => SYMBOL_RE[source].test(s)))].sort().join(",");
+  const key = list && rate > 0 ? `${source}|${rate}|${list}` : "";
   // Stable per key, so React doesn't restart the feed on every render.
   const sub = useCallback((cb: () => void) => (key ? subscribe(key, cb) : () => {}), [key]);
   const get = useCallback(() => (key ? (feeds.get(key)?.snap ?? EMPTY) : EMPTY), [key]);

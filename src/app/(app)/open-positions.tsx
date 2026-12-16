@@ -6,7 +6,7 @@ import { Badge, Card, PnL } from "@/components/ui/display";
 import { fmtPrice } from "@/lib/display";
 import { ago, runningPnl } from "@/lib/domain/live";
 import type { Currency } from "@/lib/format";
-import { useDeltaPrices } from "@/lib/market/use-delta-prices";
+import { useDeltaPrices, useStockPrices } from "@/lib/market/use-delta-prices";
 
 export interface OpenRow {
   id: string;
@@ -17,29 +17,37 @@ export interface OpenRow {
   openCash: number;
   multiplier: number;
   avgEntry: number;
+  /** A stock (not an option): stock prices cover only these. */
+  stock?: boolean;
 }
 
 /**
- * Open trades with running P&L from Delta's live price. Which positions are
- * open comes from the last sync, so the card says how old that is.
+ * Open trades with running P&L from a live price: Delta's mark price, or the
+ * latest US stock price. Which positions are open comes from the last sync or
+ * import, so the card says how old that is.
  */
 export function OpenPositions({
   rows,
   currency,
+  feed,
   rate,
-  live,
   syncedAt,
   syncFailed,
 }: {
   rows: OpenRow[];
   currency: Currency;
-  /** Delta USD → account currency; null when this broker has no live prices here. */
-  rate: number | null;
-  live: boolean;
+  /** Where live prices come from; null when this broker has none here. */
+  feed: "delta" | "stocks" | null;
+  /** Delta USD → account currency. */
+  rate: number;
   syncedAt?: string;
   syncFailed?: boolean;
 }) {
-  const { prices, failed } = useDeltaPrices(live && rate ? rows.map((r) => r.symbol) : [], rate ?? 1);
+  const symbols = rows.map((r) => r.symbol);
+  const delta = useDeltaPrices(feed === "delta" ? symbols : [], rate);
+  const stocks = useStockPrices(feed === "stocks" ? rows.filter((r) => r.stock).map((r) => r.symbol) : []);
+  const { prices, failed, notConfigured } = feed === "stocks" ? stocks : delta;
+  const live = feed != null && !notConfigured;
   // Re-render "synced N min ago" every half minute.
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -50,7 +58,7 @@ export function OpenPositions({
   const pnls = rows.map((r) => (prices[r.symbol] ? runningPnl(r, prices[r.symbol].price) : null));
   const known = pnls.filter((p): p is number => p != null);
   const total = known.length === rows.length && rows.length > 1 ? known.reduce((a, b) => a + b, 0) : null;
-  const status = !live || !rate ? null : failed ? "Live prices unavailable" : known.length ? "Live" : "Connecting…";
+  const status = !live ? null : failed ? "Live prices unavailable" : known.length ? "Live" : "Connecting…";
 
   return (
     <Card className="flex flex-col gap-1 p-0 md:p-0">
@@ -90,7 +98,9 @@ export function OpenPositions({
                 {pnl != null ? (
                   <PnL amount={pnl} currency={currency} size="lg" />
                 ) : (
-                  <span className="text-right text-xs text-subtle">{!rate ? "No live price" : failed ? "No price" : "…"}</span>
+                  <span className="text-right text-xs text-subtle">
+                    {!live || (feed === "stocks" && !r.stock) ? "No live price" : failed ? "No price" : "…"}
+                  </span>
                 )}
               </Link>
             </li>
@@ -98,13 +108,22 @@ export function OpenPositions({
         })}
       </ul>
       <p className="border-t border-border px-4 py-3 text-xs text-subtle md:px-5">
-        {rate ? "Running P&L before fees and funding, at Delta's mark price" : "Open positions from your imports"}
-        {rate && currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
-        {syncFailed ? " (the last one failed, so this may be out of date)" : syncedAt ? ` (${ago(syncedAt)})` : ""}
-        {" · "}
-        <Link href="/import" className="text-accent hover:underline">
-          Sync status
-        </Link>
+        {feed === "delta" ? (
+          <>
+            Running P&L before fees and funding, at Delta&apos;s mark price{currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
+            {syncFailed ? " (the last one failed, so this may be out of date)" : syncedAt ? ` (${ago(syncedAt)})` : ""}
+            {" · "}
+            <Link href="/import" className="text-accent hover:underline">
+              Sync status
+            </Link>
+          </>
+        ) : notConfigured ? (
+          <>Live stock prices aren&apos;t set up yet: they need a free Finnhub API key added on the server (FINNHUB_API_KEY). Positions as of your last import.</>
+        ) : feed === "stocks" ? (
+          <>Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). Positions as of your last import.</>
+        ) : (
+          <>Open positions from your imports.</>
+        )}
       </p>
     </Card>
   );

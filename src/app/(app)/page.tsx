@@ -103,10 +103,11 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
             openCash: t.openCash!,
             multiplier: t.multiplier || 1,
             avgEntry: t.avgEntry,
+            stock: t.instrument === "stock",
           }))}
           currency={cur}
-          rate={isDelta ? conversionRate("USD", cur) : null}
-          live={isDelta}
+          feed={isDelta ? "delta" : cur === "USD" ? "stocks" : null}
+          rate={(isDelta ? conversionRate("USD", cur) : null) ?? 1}
           syncedAt={isDelta && conn.lastRun?.status === "ok" ? conn.lastRun.finishedAt : undefined}
           syncFailed={isDelta && conn.lastRun?.status === "error"}
         />
