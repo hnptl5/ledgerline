@@ -33,11 +33,15 @@ export function sign(secret: string, method: string, timestamp: string, path: st
   return createHmac("sha256", secret).update(method + timestamp + path + query + body).digest("hex");
 }
 
+/** Delta's specific reason first: it sends several of them with HTTP 401. */
 function friendly(status: number, code: string): string {
-  if (code === "invalid_api_key" || status === 401) return "Delta didn't accept this API key. Check the key and secret.";
-  if (code === "ip_not_whitelisted_for_api_key") return "This key only works from whitelisted IP addresses. Remove the IP whitelist on the key, or add this server's address.";
+  if (code === "ip_not_whitelisted_for_api_key")
+    return "Delta refused this key from this server's IP address: the key is limited to whitelisted IPs. Remove the IP whitelist on the key in Delta, or use CSV import.";
   if (code === "SignatureExpired") return "Delta rejected the request time. Check this computer's clock is correct.";
-  if (code === "UnauthorizedApiAccess" || status === 403) return "This key isn't allowed to read that data. It needs the Read Data permission.";
+  if (code === "UnauthorizedApiAccess") return "This key isn't allowed to read that data. It needs the Read Data permission.";
+  if (code === "invalid_api_key") return "Delta didn't accept this API key. Check the key and secret.";
+  if (status === 401) return `Delta refused the key (${code || "401"}). Check the key, its permissions and any IP whitelist.`;
+  if (status === 403) return "This key isn't allowed to read that data. It needs the Read Data permission.";
   if (status === 429) return "Delta's rate limit was hit. The next sync will continue.";
   return `Delta returned an error (${code || status}).`;
 }

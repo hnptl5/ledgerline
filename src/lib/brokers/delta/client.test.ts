@@ -53,6 +53,13 @@ test("maps errors to plain messages without leaking the key", async () => {
   await assert.rejects(deltaGet("/v2/fills", {}, creds, { fetch: fake }), (e: Error) => /didn't accept/.test(e.message) && !e.message.includes("key123456"));
 });
 
+test("an IP-whitelist refusal says so, even though Delta sends it as 401", async () => {
+  const fake = (async () => new Response(JSON.stringify({ success: false, error: { code: "ip_not_whitelisted_for_api_key" } }), { status: 401 })) as unknown as typeof fetch;
+  await assert.rejects(deltaGet("/v2/fills", {}, creds, { fetch: fake }), (e: Error) => /whitelist/i.test(e.message) && !/didn't accept/.test(e.message));
+  const other = (async () => new Response(JSON.stringify({ success: false, error: { code: "something_new" } }), { status: 401 })) as unknown as typeof fetch;
+  await assert.rejects(deltaGet("/v2/fills", {}, creds, { fetch: other }), (e: Error) => e.message.includes("something_new"));
+});
+
 test("each funding payment gets its own id, with or without uuid", async () => {
   const { txId } = await import("./mapping.ts");
   const base = { amount: "-0.1", transaction_type: "funding", created_at: "2026-12-04T08:02:12Z" };
