@@ -69,9 +69,11 @@ type DialogProps = {
   description?: string;
   children: ReactNode;
   side?: "center" | "right";
+  /** "wide" for images and other large content (centre only). */
+  size?: "md" | "wide";
 };
 
-export function Dialog({ trigger, title, description, children, side = "center" }: DialogProps) {
+export function Dialog({ trigger, title, description, children, side = "center", size = "md" }: DialogProps) {
   return (
     <RDialog.Root>
       <RDialog.Trigger asChild>{trigger}</RDialog.Trigger>
@@ -81,7 +83,10 @@ export function Dialog({ trigger, title, description, children, side = "center" 
           className={cn(
             "fixed z-50 flex flex-col gap-4 border border-border bg-surface-raised p-5 shadow-pop",
             side === "center"
-              ? "left-1/2 top-1/2 w-[min(92vw,30rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg"
+              ? cn(
+                  "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg",
+                  size === "wide" ? "max-h-[94vh] w-[min(96vw,90rem)] overflow-auto" : "w-[min(92vw,30rem)]",
+                )
               : "inset-y-0 right-0 w-full md:w-[30rem] md:rounded-l-lg",
           )}
         >

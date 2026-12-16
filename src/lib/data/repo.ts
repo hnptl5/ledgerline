@@ -7,14 +7,15 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { getDb, schema } from "../db/client.ts";
 import { attachFunding, groupTrades, tradeKey } from "../domain/grouping.ts";
-import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type Playbook, type TradeJournal, type TradingRule } from "../domain/types.ts";
+import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type Playbook, type Screenshot, type TradeJournal, type TradingRule } from "../domain/types.ts";
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
 import { seal } from "../crypto/secrets.ts";
 import type { Goals } from "../domain/goals.ts";
 import { isDisplayZone, NEW_ACCOUNT_BROKERS } from "../domain/zones.ts";
+import { SHOT_MAX_BYTES, SHOTS_PER_ITEM, sniffImage } from "../domain/images.ts";
 
-const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule, playbook, accountGoal } = schema;
+const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule, playbook, accountGoal, screenshot } = schema;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar date written YYYY-MM-DD. */
@@ -354,6 +355,97 @@ export function forUser(userId: string) {
     return rows.map((r) => r.id);
   }
 
+  /* Screenshots --------------------------------------------------------- */
+
+  /** A trade (by key) or a journal day of an account. */
+  type ShotTarget = { tradeKey: string } | { accountId: string; day: string };
+
+  async function resolveTarget(t: ShotTarget) {
+    if ("tradeKey" in t) {
+      const accountId = accountIdFromKey(t.tradeKey);
+      if (!t.tradeKey.includes("|") || !(await owns(accountId))) return undefined;
+      return { accountId, where: and(eq(screenshot.accountId, accountId), eq(screenshot.tradeKey, t.tradeKey)), values: { tradeKey: t.tradeKey } };
+    }
+    if (!isDay(t.day) || !(await owns(t.accountId))) return undefined;
+    return { accountId: t.accountId, where: and(eq(screenshot.accountId, t.accountId), eq(screenshot.day, t.day)), values: { day: t.day } };
+  }
+
+  const shotMeta = { id: screenshot.id, width: screenshot.width, height: screenshot.height, caption: screenshot.caption, createdAt: screenshot.createdAt };
+
+  async function listShots(t: ShotTarget): Promise<Screenshot[]> {
+    const r = await resolveTarget(t);
+    if (!r) return [];
+    const rows = await db.select(shotMeta).from(screenshot).where(r.where).orderBy(asc(screenshot.createdAt));
+    return rows.map((x) => ({ ...x, createdAt: iso(x.createdAt) }));
+  }
+
+  /** Days in a range that have screenshots, for the journal feed. */
+  async function shotCountsByDay(accountId: string, from: string, to: string): Promise<Map<string, number>> {
+    if (!(await owns(accountId))) return new Map();
+    const rows = await db
+      .select({ day: screenshot.day, n: sql<number>`count(*)::int` })
+      .from(screenshot)
+      .where(and(eq(screenshot.accountId, accountId), sql`${screenshot.day} between ${from} and ${to}`))
+      .groupBy(screenshot.day);
+    return new Map(rows.map((r) => [r.day!, r.n]));
+  }
+
+  async function addShot(
+    t: ShotTarget,
+    img: { bytes: Uint8Array; width: number; height: number; caption?: string },
+  ): Promise<Screenshot | { error: string }> {
+    const r = await resolveTarget(t);
+    if (!r) return { error: "That trade or day wasn't found." };
+    const mime = sniffImage(img.bytes);
+    if (!mime) return { error: "That file isn't a PNG, JPEG or WebP image." };
+    if (img.bytes.length > SHOT_MAX_BYTES) return { error: "That image is too large, even after shrinking. Try a smaller crop." };
+    const dim = (n: number) => Number.isInteger(n) && n >= 1 && n <= 10000;
+    if (!dim(img.width) || !dim(img.height)) return { error: "The image size couldn't be read." };
+    const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(screenshot).where(r.where);
+    if (n >= SHOTS_PER_ITEM) return { error: `Up to ${SHOTS_PER_ITEM} screenshots each. Delete one to add another.` };
+    const id = `shot_${randomUUID()}`;
+    await db.insert(screenshot).values({
+      id,
+      accountId: r.accountId,
+      ...r.values,
+      mime,
+      bytes: Buffer.from(img.bytes),
+      width: img.width,
+      height: img.height,
+      caption: (img.caption ?? "").trim().slice(0, 200),
+    });
+    const [row] = await db.select(shotMeta).from(screenshot).where(eq(screenshot.id, id));
+    return { ...row, createdAt: iso(row.createdAt) };
+  }
+
+  async function ownedShot(id: string) {
+    const ids = (await listAccounts()).map((a) => a.id);
+    if (!ids.length || !/^shot_[\w-]{1,64}$/.test(id)) return undefined;
+    return and(eq(screenshot.id, id), inArray(screenshot.accountId, ids));
+  }
+
+  /** The image itself, only for its owner. */
+  async function getShotImage(id: string): Promise<{ mime: string; bytes: Buffer } | undefined> {
+    const where = await ownedShot(id);
+    if (!where) return undefined;
+    const [row] = await db.select({ mime: screenshot.mime, bytes: screenshot.bytes }).from(screenshot).where(where).limit(1);
+    return row;
+  }
+
+  async function setShotCaption(id: string, caption: string): Promise<boolean> {
+    const where = await ownedShot(id);
+    if (!where) return false;
+    const res = await db.update(screenshot).set({ caption: caption.trim().slice(0, 200) }).where(where).returning({ id: screenshot.id });
+    return res.length > 0;
+  }
+
+  async function deleteShot(id: string): Promise<boolean> {
+    const where = await ownedShot(id);
+    if (!where) return false;
+    const res = await db.delete(screenshot).where(where).returning({ id: screenshot.id });
+    return res.length > 0;
+  }
+
   /* Accounts and labels ------------------------------------------------ */
 
   const cleanName = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 60);
@@ -601,7 +693,7 @@ export function forUser(userId: string) {
     return r.length > 0;
   }
 
-  return { updateAccount, addAccount, listLabels, relabel, getGoals, saveGoals, listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { listShots, shotCountsByDay, addShot, getShotImage, setShotCaption, deleteShot, updateAccount, addAccount, listLabels, relabel, getGoals, saveGoals, listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {

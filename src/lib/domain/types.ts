@@ -133,6 +133,15 @@ export interface Playbook {
 export const MOODS = ["calm", "focused", "tired", "anxious", "frustrated", "overconfident", "impatient"] as const;
 export type Mood = (typeof MOODS)[number];
 
+/** A screenshot's details; the image itself is served from /api/shots/[id]. */
+export interface Screenshot {
+  id: string;
+  width: number;
+  height: number;
+  caption: string;
+  createdAt: string;
+}
+
 export interface TradingRule {
   id: string;
   text: string;

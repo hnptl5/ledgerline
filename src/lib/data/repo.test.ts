@@ -221,3 +221,33 @@ test("settings: rename account, display zone, add account, rename/merge/delete l
   assert.ok(!(await A.listLabels("tags")).some((l) => l.name === "ORB setup"));
   assert.equal(after.find((t) => t.journal.tradeKey === keys[0])!.journal.notes, (await A.listTrades(tos.id)).find((t) => t.journal.tradeKey === keys[0])!.journal.notes, "notes kept");
 });
+
+test("screenshots: trade and day, owner only, type sniffed, limits", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
+  const key = (await A.listTrades(tos.id))[0].journal.tradeKey;
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+  const s1 = await A.addShot({ tradeKey: key }, { bytes: png, width: 800, height: 400, caption: " entry " });
+  assert.ok("id" in s1 && s1.caption === "entry");
+  assert.deepEqual(await A.addShot({ tradeKey: key }, { bytes: new TextEncoder().encode("<svg/>"), width: 1, height: 1 }), { error: "That file isn't a PNG, JPEG or WebP image." });
+  assert.ok("error" in (await A.addShot({ tradeKey: key }, { bytes: png, width: 0, height: 5 })), "bad size refused");
+  assert.ok("error" in (await B.addShot({ tradeKey: key }, { bytes: png, width: 1, height: 1 })), "other user can't attach to my trade");
+
+  const day = await A.addShot({ accountId: tos.id, day: "2026-12-12" }, { bytes: png, width: 10, height: 10 });
+  assert.ok("id" in day);
+  assert.ok("error" in (await A.addShot({ accountId: tos.id, day: "2026-02-30" }, { bytes: png, width: 1, height: 1 })));
+  assert.equal((await A.shotCountsByDay(tos.id, "2026-12-01", "2026-12-31")).get("2026-12-12"), 1);
+
+  const id = (s1 as { id: string }).id;
+  assert.equal((await A.listShots({ tradeKey: key })).length, 1);
+  assert.deepEqual((await A.getShotImage(id))?.mime, "image/png");
+  assert.deepEqual([...(await A.getShotImage(id))!.bytes], [...png], "bytes round-trip");
+  assert.equal(await B.getShotImage(id), undefined, "other user can't read it");
+  assert.equal(await B.setShotCaption(id, "x"), false);
+  assert.equal(await B.deleteShot(id), false);
+  assert.equal(await A.setShotCaption(id, "breakout"), true);
+  assert.equal((await A.listShots({ tradeKey: key }))[0].caption, "breakout");
+  assert.equal(await A.deleteShot(id), true);
+  assert.equal((await A.listShots({ tradeKey: key })).length, 0);
+});

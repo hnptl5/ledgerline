@@ -7,7 +7,7 @@ import { Badge, Card, PnL } from "@/components/ui/display";
 import { EmptyState } from "@/components/ui/feedback";
 import { buttonClasses } from "@/components/ui/button";
 import { getActiveAccount } from "@/lib/session";
-import { getGoals, listJournalDays, listRules, listTrades } from "@/lib/data/store";
+import { getGoals, listJournalDays, listRules, listTrades, shotCountsByDay } from "@/lib/data/store";
 import { checkDay } from "@/lib/domain/goals";
 import { dailyResults, localDate } from "@/lib/domain/stats";
 import { displayZone } from "@/lib/display";
@@ -26,7 +26,13 @@ async function JournalBody({ searchParams }: { searchParams: Promise<Record<stri
   const month = pickMonth(sp.month, today.slice(0, 7));
   const from = `${month}-01`;
   const to = shiftDay(`${shiftMonth(month, 1)}-01`, -1);
-  const [trades, entries, rules, goals] = await Promise.all([listTrades(account.id), listJournalDays(account.id, from, to), listRules(), getGoals(account.id)]);
+  const [trades, entries, rules, goals, shotDays] = await Promise.all([
+    listTrades(account.id),
+    listJournalDays(account.id, from, to),
+    listRules(),
+    getGoals(account.id),
+    shotCountsByDay(account.id, from, to),
+  ]);
 
   const results = new Map(dailyResults(trades, zone).filter((d) => d.date >= from && d.date <= to).map((d) => [d.date, d]));
   const byDay = new Map(entries.map((e) => [e.day, e]));
@@ -70,6 +76,11 @@ async function JournalBody({ searchParams }: { searchParams: Promise<Record<stri
                         {e?.plan && <Badge>Plan</Badge>}
                         {e?.review && <Badge>Review</Badge>}
                         {e?.rating && <Badge>Process {e.rating}/5</Badge>}
+                        {shotDays.get(day) ? (
+                          <Badge>
+                            {shotDays.get(day)} screenshot{shotDays.get(day) === 1 ? "" : "s"}
+                          </Badge>
+                        ) : null}
                         {e && rules.length > 0 && (
                           <Badge>
                             Rules {kept}/{rules.length}

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { addRule, archivePlaybook, bulkUpdate, saveGoals, updateAccount, addAccount, relabel, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { addRule, archivePlaybook, bulkUpdate, saveGoals, updateAccount, addAccount, relabel, addShot, setShotCaption, deleteShot, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
 import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
@@ -286,4 +286,41 @@ export async function deleteLabel(kind: "tags" | "mistakes", name: string): Prom
   const n = await relabel(kind, name, null);
   refreshAll();
   return { status: "saved", message: `Removed from ${n} trade${n === 1 ? "" : "s"}.` };
+}
+
+/* Screenshots ------------------------------------------------------------ */
+
+export type ShotUploadResult = { ok: true } | { ok: false; message: string };
+
+/** One screenshot for a trade (`tradeKey`) or a journal day (`day`, active account). */
+export async function uploadShot(form: FormData): Promise<ShotUploadResult> {
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose an image first." };
+  const tradeKey = String(form.get("tradeKey") ?? "");
+  const day = String(form.get("day") ?? "");
+  let target: { tradeKey: string } | { accountId: string; day: string };
+  if (tradeKey) target = { tradeKey };
+  else {
+    const { account } = await getActiveAccount();
+    target = { accountId: account.id, day };
+  }
+  const r = await addShot(target, {
+    bytes: new Uint8Array(await file.arrayBuffer()),
+    width: Number(form.get("width")),
+    height: Number(form.get("height")),
+    caption: String(form.get("caption") ?? ""),
+  });
+  if ("error" in r) return { ok: false, message: r.error };
+  refreshAll();
+  return { ok: true };
+}
+
+export async function captionShot(id: string, caption: string) {
+  await setShotCaption(id, caption);
+  refreshAll();
+}
+
+export async function removeShot(id: string) {
+  await deleteShot(id);
+  refreshAll();
 }

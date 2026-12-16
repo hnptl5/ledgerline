@@ -6,7 +6,8 @@ import { Page, PageSkeleton } from "@/components/shell/page";
 import { shiftDay } from "@/components/shell/month-nav";
 import { Badge, Card, PnL, StatTile } from "@/components/ui/display";
 import { getActiveAccount } from "@/lib/session";
-import { getGoals, getJournalDay, listRules, listTrades } from "@/lib/data/store";
+import { getGoals, getJournalDay, listRules, listShots, listTrades } from "@/lib/data/store";
+import { Screenshots } from "@/components/ui/screenshots";
 import { checkDay } from "@/lib/domain/goals";
 import { LimitMeter } from "@/components/ui/limit-meter";
 import { isDay } from "@/lib/data/repo";
@@ -30,7 +31,13 @@ async function DayBody({ params }: { params: Promise<{ day: string }> }) {
   const zone = displayZone(account);
   const cur = account.currency;
   const today = localDate(new Date().toISOString(), zone);
-  const [all, entry, rules, goals] = await Promise.all([listTrades(account.id), getJournalDay(account.id, day), listRules(), getGoals(account.id)]);
+  const [all, entry, rules, goals, shots] = await Promise.all([
+    listTrades(account.id),
+    getJournalDay(account.id, day),
+    listRules(),
+    getGoals(account.id),
+    listShots({ accountId: account.id, day }),
+  ]);
   const limits = checkDay(all, day, zone, goals).checks;
   const trades = all.filter((t) => t.closedAt && localDate(t.closedAt, zone) === day).sort((a, b) => (a.openedAt < b.openedAt ? -1 : 1));
   const s = computeStats(trades);
@@ -66,8 +73,9 @@ async function DayBody({ params }: { params: Promise<{ day: string }> }) {
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-6">
           <DayForm key={`${account.id}:${day}`} day={day} entry={entry} rules={rules} />
+          <Screenshots key={`shots:${account.id}:${day}`} target={{ day }} shots={shots} title="Screenshots of the day" />
         </div>
         <div className="flex min-w-0 flex-col gap-6">
           {limits.length > 0 && (
