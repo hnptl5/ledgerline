@@ -8,6 +8,7 @@ import { Banner } from "@/components/ui/feedback";
 import { getActiveAccount } from "@/lib/session";
 import { getPlaybook, getTrade, listMistakes, listPlaybooks, listShots, listTags } from "@/lib/data/store";
 import { Screenshots } from "@/components/ui/screenshots";
+import { ChartCard } from "./chart-card";
 import { displaySymbol, displayZone, fmtDate, fmtPrice, fmtTime, holdTime, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { NotesCard, PlanCard, TagsCard } from "./journal-panel";
@@ -88,6 +89,9 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
         <div className="flex min-w-0 flex-col gap-6">
+          <Suspense fallback={<Card className="h-80 animate-pulse" aria-label="Loading the price chart" />}>
+            <ChartCard account={account} trade={t} journal={t.journal} fills={fills} zone={zone} />
+          </Suspense>
           <Card>
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
               <Fact label={`Opened (${zoneLabel(zone)})`}>{fmtTime(t.openedAt, zone)}</Fact>

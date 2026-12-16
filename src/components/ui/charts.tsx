@@ -16,7 +16,7 @@ const W = 640;
 const H = 220;
 const PAD = { top: 12, right: 12, bottom: 24, left: 64 };
 
-function niceTicks(min: number, max: number, count = 4): number[] {
+export function niceTicks(min: number, max: number, count = 4): number[] {
   if (min === max) {
     min -= 1;
     max += 1;
@@ -41,7 +41,7 @@ function shortMoney(n: number, currency: Currency): string {
   return `${sign}${sym}${Math.round(a)}`;
 }
 
-function TableToggle({ id, children }: { id: string; children: React.ReactNode }) {
+export function TableToggle({ id, children }: { id: string; children: React.ReactNode }) {
   return (
     <details className="group mt-2">
       <summary className="cursor-pointer text-xs text-muted hover:text-fg" aria-controls={id}>
