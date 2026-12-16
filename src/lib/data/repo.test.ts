@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { NEW_ACCOUNT_BROKERS } from "../domain/zones.ts";
 
 const hasDb = !!process.env.DATABASE_URL;
 const opts = { skip: hasDb ? false : "DATABASE_URL not set" };
@@ -206,6 +207,11 @@ test("settings: rename account, display zone, add account, rename/merge/delete l
   assert.ok("id" in added && added.currency === "INR");
   assert.deepEqual(await A.addAccount({ name: "delta SECOND", connector: "schwab" }), { error: "You already have an account with that name." });
   assert.ok("error" in (await A.addAccount({ name: "x", connector: "tos_csv" })), "only offered brokers");
+  // Every broker offered in Settings must be accepted by the database too.
+  for (const connector of Object.keys(NEW_ACCOUNT_BROKERS)) {
+    const r = await A.addAccount({ name: `Offered ${connector}`, connector });
+    assert.ok("id" in r, `can add a ${connector} account`);
+  }
   assert.ok(!(await B.listAccounts()).some((x) => x.id === (added as { id: string }).id));
 
   const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
