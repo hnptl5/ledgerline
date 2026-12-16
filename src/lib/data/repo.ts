@@ -12,6 +12,7 @@ import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
 import { seal } from "../crypto/secrets.ts";
 import type { Goals } from "../domain/goals.ts";
+import { isDisplayZone, NEW_ACCOUNT_BROKERS } from "../domain/zones.ts";
 
 const { brokerAccount, brokerSecret, fill, cashEvent, tradeJournal, importBatch, syncRun, journalDay, tradingRule, playbook, accountGoal } = schema;
 
@@ -48,6 +49,7 @@ function toAccount(r: AccountRow): BrokerAccount {
     connector: r.connector as BrokerAccount["connector"],
     currency: r.currency as BrokerAccount["currency"],
     timeZone: r.timeZone,
+    displayZone: r.displayZone ?? undefined,
     createdAt: iso(r.createdAt),
   };
 }
@@ -352,6 +354,81 @@ export function forUser(userId: string) {
     return rows.map((r) => r.id);
   }
 
+  /* Accounts and labels ------------------------------------------------ */
+
+  const cleanName = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 60);
+
+  /** Rename an account or set its display zone (null = broker default). */
+  async function updateAccount(id: string, patch: { name?: string; displayZone?: string | null }): Promise<BrokerAccount | undefined> {
+    if (!(await owns(id))) return undefined;
+    const set: Partial<typeof brokerAccount.$inferInsert> = {};
+    if (patch.name !== undefined) {
+      const n = cleanName(patch.name);
+      if (!n) return undefined;
+      set.name = n;
+    }
+    if (patch.displayZone !== undefined) {
+      if (patch.displayZone !== null && !isDisplayZone(patch.displayZone)) return undefined;
+      set.displayZone = patch.displayZone;
+    }
+    if (Object.keys(set).length) await db.update(brokerAccount).set(set).where(and(eq(brokerAccount.id, id), eq(brokerAccount.userId, userId)));
+    return getAccount(id);
+  }
+
+  const MAX_ACCOUNTS = 10;
+
+  /** A further account with one of the supported brokers. */
+  async function addAccount(input: { name: string; connector: string }): Promise<BrokerAccount | { error: string }> {
+    const broker = NEW_ACCOUNT_BROKERS[input.connector as keyof typeof NEW_ACCOUNT_BROKERS];
+    if (!broker) return { error: "Pick a broker from the list." };
+    const name = cleanName(input.name);
+    if (!name) return { error: "Give the account a name." };
+    const existing = await listAccounts();
+    if (existing.length >= MAX_ACCOUNTS) return { error: `You can have up to ${MAX_ACCOUNTS} accounts.` };
+    if (existing.some((a) => a.name.toLowerCase() === name.toLowerCase())) return { error: "You already have an account with that name." };
+    const id = `acc_${randomUUID()}`;
+    await db.insert(brokerAccount).values({ id, userId, name, connector: input.connector, currency: broker.currency, timeZone: broker.timeZone });
+    return (await getAccount(id))!;
+  }
+
+  type LabelKind = "tags" | "mistakes";
+
+  async function journalRows() {
+    const ids = (await listAccounts()).map((a) => a.id);
+    return ids.length ? db.select().from(tradeJournal).where(inArray(tradeJournal.accountId, ids)) : [];
+  }
+
+  /** Every tag or mistake the user has used, with how many trades carry it (all accounts). */
+  async function listLabels(kind: LabelKind): Promise<{ name: string; trades: number }[]> {
+    const counts = new Map<string, number>();
+    for (const r of await journalRows()) for (const l of r[kind]) counts.set(l, (counts.get(l) ?? 0) + 1);
+    return [...counts].map(([name, trades]) => ({ name, trades })).sort((a, b) => b.trades - a.trades || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Rename a label on every trade (merging into `to` if it already exists there),
+   * or remove it when `to` is null. Returns how many trades changed.
+   */
+  async function relabel(kind: LabelKind, from: string, to: string | null): Promise<number> {
+    const target = to === null ? null : cleanName(to);
+    if (target === "" || target === from) return 0;
+    const rows = (await journalRows()).filter((r) => r[kind].includes(from));
+    if (!rows.length) return 0;
+    const now = new Date().toISOString();
+    const values = rows.map((r) => {
+      const next = r[kind].flatMap((l) => (l === from ? (target ? [target] : []) : [l]));
+      return { ...r, [kind]: [...new Set(next)], updatedAt: now };
+    });
+    await db
+      .insert(tradeJournal)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [tradeJournal.accountId, tradeJournal.tradeKey],
+        set: kind === "tags" ? { tags: sql`excluded.tags`, updatedAt: sql`excluded.updated_at` } : { mistakes: sql`excluded.mistakes`, updatedAt: sql`excluded.updated_at` },
+      });
+    return rows.length;
+  }
+
   /* Goals --------------------------------------------------------------- */
 
   async function getGoals(accountId: string): Promise<Goals> {
@@ -524,7 +601,7 @@ export function forUser(userId: string) {
     return r.length > 0;
   }
 
-  return { getGoals, saveGoals, listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
+  return { updateAccount, addAccount, listLabels, relabel, getGoals, saveGoals, listMistakes, bulkUpdate, listPlaybooks, getPlaybook, createPlaybook, updatePlaybook, archivePlaybook, getJournalDay, listJournalDays, saveJournalDay, listRules, addRule, archiveRule, listAccounts, getAccount, unmatchedFunding, listTrades, getTrade, listTags, updateJournal, importCsvFile, setDeltaKey, removeBrokerKey, connection, listImports, hasSampleData, clearSampleData, ownedAmong };
 }
 
 function toBatch(r: typeof importBatch.$inferSelect): ImportBatch {

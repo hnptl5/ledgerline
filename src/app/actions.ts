@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { endSession } from "@/lib/auth/session";
 import { ACCOUNT_COOKIE, getActiveAccount } from "@/lib/session";
-import { addRule, archivePlaybook, bulkUpdate, saveGoals, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
+import { addRule, archivePlaybook, bulkUpdate, saveGoals, updateAccount, addAccount, relabel, archiveRule, createPlaybook, updatePlaybook, clearSampleData, getAccount, importCsvFile, removeBrokerKey, saveJournalDay, setDeltaKey, updateJournal } from "@/lib/data/store";
 import { syncDeltaAccount, testDeltaKey } from "@/lib/brokers/delta/sync";
 
 export async function setActiveAccount(id: string) {
@@ -253,4 +253,37 @@ export async function saveGoalsForm(_prev: GoalsState, form: FormData): Promise<
   if (!saved) return { status: "error", message: "Your goals couldn't be saved. Reload the page and try again." };
   refreshAll();
   return { status: "saved" };
+}
+
+/* Settings --------------------------------------------------------------- */
+
+export type SettingsState = { status: "idle" } | { status: "saved"; message: string } | { status: "error"; message: string };
+
+export async function saveAccountSettings(_prev: SettingsState, form: FormData): Promise<SettingsState> {
+  const id = String(form.get("accountId") ?? "");
+  const zone = String(form.get("displayZone") ?? "");
+  const saved = await updateAccount(id, { name: String(form.get("name") ?? ""), displayZone: zone === "default" ? null : zone });
+  if (!saved) return { status: "error", message: "Couldn't save. Check the name isn't empty, then try again." };
+  refreshAll();
+  return { status: "saved", message: "Saved" };
+}
+
+export async function addBrokerAccount(_prev: SettingsState, form: FormData): Promise<SettingsState> {
+  const r = await addAccount({ name: String(form.get("name") ?? ""), connector: String(form.get("connector") ?? "") });
+  if ("error" in r) return { status: "error", message: r.error };
+  refreshAll();
+  return { status: "saved", message: `Added ${r.name}. Pick it from the account switcher at the top to import or connect it.` };
+}
+
+export async function renameLabel(kind: "tags" | "mistakes", from: string, to: string): Promise<SettingsState> {
+  if (!to.trim()) return { status: "error", message: "Type the new name." };
+  const n = await relabel(kind, from, to);
+  refreshAll();
+  return { status: "saved", message: `Renamed on ${n} trade${n === 1 ? "" : "s"}.` };
+}
+
+export async function deleteLabel(kind: "tags" | "mistakes", name: string): Promise<SettingsState> {
+  const n = await relabel(kind, name, null);
+  refreshAll();
+  return { status: "saved", message: `Removed from ${n} trade${n === 1 ? "" : "s"}.` };
 }

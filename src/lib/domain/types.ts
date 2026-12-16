@@ -20,6 +20,8 @@ export interface BrokerAccount {
   currency: Currency;
   /** IANA zone the broker's own timestamps are written in, e.g. Asia/Kolkata. */
   timeZone: string;
+  /** Zone chosen for showing times; unset = the broker's default. */
+  displayZone?: string;
   createdAt: string;
 }
 

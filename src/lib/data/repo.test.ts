@@ -192,3 +192,32 @@ test("goals: per account, owner only, bad values cleared", opts, async () => {
   assert.deepEqual(await B.getGoals(acc.id), {});
   assert.deepEqual(await A.saveGoals(acc.id, {}), {}, "saving blanks turns goals off");
 });
+
+test("settings: rename account, display zone, add account, rename/merge/delete labels", opts, async () => {
+  const A = repo.forUser(a), B = repo.forUser(b);
+  const [acc] = await A.listAccounts();
+  assert.equal((await A.updateAccount(acc.id, { name: "  Main   futures " }))!.name, "Main futures");
+  assert.equal((await A.updateAccount(acc.id, { displayZone: "Europe/London" }))!.displayZone, "Europe/London");
+  assert.equal(await A.updateAccount(acc.id, { displayZone: "Mars/Olympus" }), undefined, "unknown zone refused");
+  assert.equal((await A.updateAccount(acc.id, { displayZone: null }))!.displayZone, undefined);
+  assert.equal(await B.updateAccount(acc.id, { name: "taken" }), undefined, "other user refused");
+
+  const added = await A.addAccount({ name: "Delta second", connector: "delta_india" });
+  assert.ok("id" in added && added.currency === "INR");
+  assert.deepEqual(await A.addAccount({ name: "delta SECOND", connector: "schwab" }), { error: "You already have an account with that name." });
+  assert.ok("error" in (await A.addAccount({ name: "x", connector: "tos_csv" })), "only offered brokers");
+  assert.ok(!(await B.listAccounts()).some((x) => x.id === (added as { id: string }).id));
+
+  const tos = (await A.listAccounts()).find((x) => x.connector === "schwab")!;
+  const keys = (await A.listTrades(tos.id)).map((t) => t.journal.tradeKey).slice(0, 2);
+  await A.updateJournal(keys[0], { tags: ["orb", "A+"] });
+  await A.updateJournal(keys[1], { tags: ["ORB setup"] });
+  assert.equal(await A.relabel("tags", "orb", "ORB setup"), 1);
+  const after = await A.listTrades(tos.id);
+  assert.deepEqual(after.find((t) => t.journal.tradeKey === keys[0])!.journal.tags, ["ORB setup", "A+"]);
+  assert.ok((await A.listLabels("tags")).some((l) => l.name === "ORB setup" && l.trades >= 2));
+  assert.equal(await B.relabel("tags", "ORB setup", null), 0, "other user changes nothing");
+  assert.ok((await A.relabel("tags", "ORB setup", null)) >= 2);
+  assert.ok(!(await A.listLabels("tags")).some((l) => l.name === "ORB setup"));
+  assert.equal(after.find((t) => t.journal.tradeKey === keys[0])!.journal.notes, (await A.listTrades(tos.id)).find((t) => t.journal.tradeKey === keys[0])!.journal.notes, "notes kept");
+});

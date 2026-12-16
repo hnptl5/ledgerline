@@ -39,6 +39,7 @@ export const brokerAccount = pgTable("broker_account", {
   connector: text("connector").notNull(),
   currency: text("currency").notNull(),
   timeZone: text("time_zone").notNull(),
+  displayZone: text("display_zone"),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 

@@ -3,11 +3,12 @@ import { formatInZone } from "./domain/time";
 
 /** Zone to show times in: US options in New York time, everything else in the account's zone. */
 export function displayZone(account: BrokerAccount): string {
+  if (account.displayZone) return account.displayZone;
   return account.connector === "schwab" || account.connector === "tos_csv" ? "America/New_York" : account.timeZone;
 }
 
 export function zoneLabel(zone: string): string {
-  return zone === "America/New_York" ? "ET" : zone === "Asia/Kolkata" ? "IST" : zone;
+  return zone === "America/New_York" ? "ET" : zone === "Asia/Kolkata" ? "IST" : zone === "America/Chicago" ? "CT" : zone.replace(/^.*\//, "").replace(/_/g, " ");
 }
 
 export function fmtDateTime(iso: string, zone: string): string {
