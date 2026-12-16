@@ -46,3 +46,6 @@ next-env.d.ts
 
 # local sync logs
 /logs/
+
+# private broker data pulled for this computer only
+/.private/
