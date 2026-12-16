@@ -16,6 +16,7 @@ import { formatMoney } from "@/lib/format";
 import { NotesCard, PlanCard, TagsCard } from "./journal-panel";
 import { PlaybookCard } from "./playbook-card";
 import { MistakesCard } from "./mistakes-card";
+import { NewsCard } from "./news-card";
 
 export const metadata = { title: "Trade · Ledgerline" };
 
@@ -161,6 +162,11 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
             </table>
           </Card>
 
+          {cur === "USD" && account.connector !== "delta_india" && !t.sample && (t.instrument === "stock" || t.option) && (
+            <Suspense fallback={null}>
+              <NewsCard symbol={t.option?.underlying ?? t.symbol} openedAt={t.openedAt} closedAt={t.closedAt} zone={zone} />
+            </Suspense>
+          )}
           <NotesCard tradeKey={t.journal.tradeKey} initial={t.journal.notes} />
           <Screenshots target={{ tradeKey: t.journal.tradeKey }} shots={shots} />
         </div>

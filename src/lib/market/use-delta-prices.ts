@@ -19,6 +19,8 @@ interface Snapshot {
   failed: boolean;
   /** Stock prices need a FINNHUB_API_KEY on the server. */
   notConfigured?: boolean;
+  /** US market open or closed, with stock prices. */
+  market?: { isOpen: boolean; session: string | null; holiday: string | null } | null;
 }
 
 /** One polling loop per symbol set, shared by every component that asks for it. */
@@ -47,6 +49,7 @@ function startFeed(key: string, feed: Feed) {
     if (stopped) return;
     if (document.visibilityState === "visible" && source === "stocks") {
       let got: Record<string, LivePrice> = {};
+      let market: Snapshot["market"];
       try {
         const res = await fetch(`/api/quotes?symbols=${encodeURIComponent(list)}`, { cache: "no-store" });
         if (res.status === 503) {
@@ -54,12 +57,16 @@ function startFeed(key: string, feed: Feed) {
           stopped = true;
           return;
         }
-        if (res.ok) got = ((await res.json()) as { prices?: Record<string, LivePrice> }).prices ?? {};
+        if (res.ok) {
+          const body = (await res.json()) as { prices?: Record<string, LivePrice>; market?: Snapshot["market"] };
+          got = body.prices ?? {};
+          market = body.market;
+        }
       } catch {}
       if (stopped) return;
       if (Object.keys(got).length) {
         misses = 0;
-        publish({ prices: { ...feed.snap.prices, ...got }, failed: false });
+        publish({ prices: { ...feed.snap.prices, ...got }, failed: false, market: market ?? feed.snap.market });
       } else if (++misses === 3) publish({ ...feed.snap, failed: true });
     } else if (document.visibilityState === "visible") {
       const got: Record<string, LivePrice> = {};

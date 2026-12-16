@@ -150,6 +150,13 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
   ]);
   const all = filtered ? await listTrades(account.id) : trades;
   const sample = all.length > 0 && all.every((t) => t.sample);
+  // Symbols you've traded, most traded first, as suggestions in the filter.
+  const counts = new Map<string, number>();
+  for (const t of all) {
+    const s = t.option?.underlying ?? t.symbol;
+    counts.set(s, (counts.get(s) ?? 0) + 1);
+  }
+  const symbols = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 100).map(([s]) => s);
 
   return (
     <div className="flex flex-col gap-4">
@@ -161,7 +168,12 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
 
       <form suppressHydrationWarning method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-4" aria-label="Filter trades">
         <div className="col-span-2 md:col-span-1">
-          <Input label="Symbol" name="q" defaultValue={filter.symbol} placeholder="SPY, BTCUSD…" />
+          <Input label="Symbol" name="q" defaultValue={filter.symbol} placeholder="SPY, BTCUSD…" list="traded-symbols" autoComplete="off" />
+          <datalist id="traded-symbols">
+            {symbols.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
         </div>
         <Select
           label="Result"

@@ -14,6 +14,7 @@ import { RValue, pct } from "./r-value";
 import { displayZone, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
 import { Breakdown } from "./breakdown";
+import { BySector } from "./by-sector";
 
 export const metadata = { title: "Reports · Ledgerline" };
 
@@ -172,6 +173,11 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
           empty="No mistakes logged in this range. Add them on a trade's page or in bulk from Trades."
         />
         <Breakdown title="By symbol" group="Symbol" rows={bySymbol(trades)} currency={cur} note="Most traded first" />
+        {cur === "USD" && account.connector !== "delta_india" && trades.some((t) => !t.sample && (t.instrument === "stock" || t.option)) && (
+          <Suspense fallback={<Card className="h-40 animate-pulse" aria-label="Loading the sector breakdown" />}>
+            <BySector trades={trades.filter((t) => !t.sample && (t.instrument === "stock" || t.option))} currency={cur} />
+          </Suspense>
+        )}
         <Breakdown title="Long vs short" group="Side" rows={bySide(trades)} currency={cur} />
         <Breakdown title="Time of day" group="Hour" rows={byHour(trades, zone)} currency={cur} note={`Hour opened, ${zl}`} />
         <Breakdown title="Day of week" group="Day" rows={byWeekday(trades, zone)} currency={cur} note={`Day opened, ${zl}`} />

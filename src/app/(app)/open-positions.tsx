@@ -7,6 +7,32 @@ import { fmtPrice } from "@/lib/display";
 import { ago, runningPnl } from "@/lib/domain/live";
 import type { Currency } from "@/lib/format";
 import { useDeltaPrices, useStockPrices } from "@/lib/market/use-delta-prices";
+import { addDays, earningsLabel, todayNY, type Earnings, type Profile } from "@/lib/market/finnhub";
+
+type StockInfo = Record<string, { profile: Profile | null; earnings: Earnings | null }>;
+
+/** Company names and next earnings dates, asked once per set of symbols. */
+function useStockInfo(symbols: string[]): StockInfo {
+  const list = [...new Set(symbols)].sort().join(",");
+  const [info, setInfo] = useState<{ list: string; info: StockInfo }>({ list: "", info: {} });
+  useEffect(() => {
+    if (!list) return;
+    let gone = false;
+    fetch(`/api/stock-info?symbols=${encodeURIComponent(list)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: { info?: StockInfo } | null) => {
+        if (!gone && b?.info) setInfo({ list, info: b.info });
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [list]);
+  return info.list === list ? info.info : {};
+}
+
+/** Reports within two weeks get a warning badge. */
+const SOON_DAYS = 14;
 
 export interface OpenRow {
   id: string;
@@ -48,6 +74,9 @@ export function OpenPositions({
   const stocks = useStockPrices(feed === "stocks" ? rows.filter((r) => r.stock).map((r) => r.symbol) : []);
   const { prices, failed, notConfigured } = feed === "stocks" ? stocks : delta;
   const live = feed != null && !notConfigured;
+  const market = feed === "stocks" ? stocks.market : undefined;
+  const info = useStockInfo(feed === "stocks" && live ? rows.filter((r) => r.stock).map((r) => r.symbol) : []);
+  const soon = addDays(todayNY(), SOON_DAYS);
   // Re-render "synced N min ago" every half minute.
   const [, setNow] = useState(0);
   useEffect(() => {
@@ -58,7 +87,19 @@ export function OpenPositions({
   const pnls = rows.map((r) => (prices[r.symbol] ? runningPnl(r, prices[r.symbol].price) : null));
   const known = pnls.filter((p): p is number => p != null);
   const total = known.length === rows.length && rows.length > 1 ? known.reduce((a, b) => a + b, 0) : null;
-  const status = !live ? null : failed ? "Live prices unavailable" : known.length ? "Live" : "Connecting…";
+  const status = !live
+    ? null
+    : failed
+      ? "Live prices unavailable"
+      : market && !market.isOpen
+        ? market.holiday
+          ? `Market closed (${market.holiday})`
+          : "Market closed · last price"
+        : known.length
+          ? market?.session && market.session !== "regular"
+            ? `Live · ${market.session}`
+            : "Live"
+          : "Connecting…";
 
   return (
     <Card className="flex flex-col gap-1 p-0 md:p-0">
@@ -67,7 +108,7 @@ export function OpenPositions({
           Open positions
           {status && (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
-              {status === "Live" && <span aria-hidden className="size-2 rounded-pill bg-profit motion-safe:animate-pulse" />}
+              {status.startsWith("Live ·") || status === "Live" ? <span aria-hidden className="size-2 rounded-pill bg-profit motion-safe:animate-pulse" /> : null}
               {status}
             </span>
           )}
@@ -82,14 +123,18 @@ export function OpenPositions({
         {rows.map((r, i) => {
           const p = prices[r.symbol];
           const pnl = pnls[i];
+          const about = info[r.symbol];
+          const earnings = about?.earnings && about.earnings.date <= soon ? about.earnings : null;
           return (
             <li key={r.id} className="border-t border-border first:border-0">
               <Link href={`/trades/${r.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-raised md:px-5">
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-semibold text-fg">{r.label}</span>
                     <Badge tone={r.side === "long" ? "accent" : "neutral"}>{r.side === "long" ? "Long" : "Short"}</Badge>
+                    {earnings && <Badge tone="warning">{earningsLabel(earnings)}</Badge>}
                   </span>
+                  {about?.profile && <span className="truncate text-xs text-subtle">{about.profile.name}</span>}
                   <span className="text-xs text-muted num">
                     {r.openQty} @ {fmtPrice(r.avgEntry, currency)}
                     {p && <> · now {fmtPrice(p.price, currency)}</>}
@@ -120,7 +165,10 @@ export function OpenPositions({
         ) : notConfigured ? (
           <>Live stock prices aren&apos;t set up yet: they need a free Finnhub API key added on the server (FINNHUB_API_KEY). Positions as of your last import.</>
         ) : feed === "stocks" ? (
-          <>Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). Positions as of your last import.</>
+          <>
+            Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). Earnings dates and company names
+            from Finnhub. Positions as of your last import.
+          </>
         ) : (
           <>Open positions from your imports.</>
         )}
