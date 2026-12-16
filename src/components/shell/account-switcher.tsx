@@ -11,6 +11,7 @@ const CONNECTOR_LABEL: Record<BrokerAccount["connector"], string> = {
   delta_india: "Delta Exchange India",
   schwab: "Schwab / thinkorswim",
   tos_csv: "thinkorswim CSV",
+  robinhood_csv: "Robinhood",
 };
 
 export function AccountSwitcher({ accounts, activeId }: { accounts: BrokerAccount[]; activeId: string }) {

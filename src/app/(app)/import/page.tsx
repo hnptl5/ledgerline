@@ -37,11 +37,16 @@ async function ImportBody() {
             {delta ? (
               conn?.connected ? <Badge tone="profit">Connected</Badge> : <Badge tone="outline">Not connected</Badge>
             ) : (
-              <Badge tone="warning">Coming next</Badge>
+              account.connector === "robinhood_csv" ? <Badge tone="outline">CSV import</Badge> : <Badge tone="warning">Coming next</Badge>
             )}
           </div>
-          {!delta && (
+          {!delta && account.connector !== "robinhood_csv" && (
             <p className="text-sm text-muted">Connect Schwab once and new trades arrive on their own. Schwab asks you to log in again every 7 days.</p>
+          )}
+          {account.connector === "robinhood_csv" && (
+            <p className="text-sm text-muted">
+              Robinhood has no public API for this, so import the activity report above. Claude can also bring in your Robinhood trades read-only through its Robinhood connector.
+            </p>
           )}
           {delta && !conn?.connected && (here ? <DeltaKeyForm /> : (
             <p className="text-sm text-muted">Delta only accepts your key from your whitelisted IP, so it's added on your own computer: run npm run delta:key there.</p>

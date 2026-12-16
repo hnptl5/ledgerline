@@ -17,6 +17,7 @@ const CONNECTOR: Record<string, string> = {
   delta_india: "Delta Exchange India · API sync or CSV",
   schwab: "Schwab / thinkorswim · CSV now, API sync once approved",
   tos_csv: "thinkorswim · CSV upload",
+  robinhood_csv: "Robinhood · activity report CSV",
 };
 
 async function SettingsBody() {

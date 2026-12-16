@@ -15,4 +15,5 @@ export const isDisplayZone = (z: string) => DISPLAY_ZONES.some((d) => d.id === z
 export const NEW_ACCOUNT_BROKERS = {
   delta_india: { label: "Delta Exchange India", currency: "INR", timeZone: "Asia/Kolkata", how: "API sync or CSV" },
   schwab: { label: "thinkorswim / Schwab", currency: "USD", timeZone: "Asia/Kolkata", how: "CSV statement; API sync once Schwab approves" },
+  robinhood_csv: { label: "Robinhood", currency: "USD", timeZone: "America/New_York", how: "Account activity report (CSV)" },
 } as const;

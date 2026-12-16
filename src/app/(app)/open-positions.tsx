@@ -90,7 +90,7 @@ export function OpenPositions({
                 {pnl != null ? (
                   <PnL amount={pnl} currency={currency} size="lg" />
                 ) : (
-                  <span className="text-right text-xs text-subtle">{!rate ? "Live price waits for Schwab" : failed ? "No price" : "…"}</span>
+                  <span className="text-right text-xs text-subtle">{!rate ? "No live price" : failed ? "No price" : "…"}</span>
                 )}
               </Link>
             </li>

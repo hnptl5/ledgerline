@@ -35,7 +35,9 @@ export async function ChartCard({
     return (
       <Frame>
         <p className="text-sm text-muted">
-          Option charts need Schwab&apos;s market data, which comes with Schwab sync once your developer access is approved.
+          {account.connector === "robinhood_csv"
+            ? "Price charts for Robinhood trades aren't available yet."
+            : "Option charts need Schwab's market data, which comes with Schwab sync once your developer access is approved."}
         </p>
       </Frame>
     );

@@ -12,6 +12,10 @@ const COPY: Record<string, { label: string; hint: string }> = {
     label: "Drop your Delta India trade history CSV here, or click to choose",
     hint: "On Delta India: Transaction Log → Trade History → download. Fill IDs match the API, so nothing is counted twice.",
   },
+  robinhood_csv: {
+    label: "Drop your Robinhood account activity report here, or click to choose",
+    hint: "In Robinhood: Account → Reports and statements → Reports → Account activity (CSV). Stocks and options; re-importing never doubles a trade.",
+  },
   default: {
     label: "Drop your thinkorswim Account Statement CSV here, or click to choose",
     hint: "In thinkorswim: Monitor → Account Statement → export. We read the trades, fees and expirations; nothing else.",

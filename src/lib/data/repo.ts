@@ -10,6 +10,7 @@ import { attachFunding, groupTrades, tradeKey } from "../domain/grouping.ts";
 import { MOODS, type BrokerAccount, type CashEvent, type Fill, type ImportBatch, type JournalDay, type Mood, type Trade, type Playbook, type Screenshot, type TradeJournal, type TradingRule } from "../domain/types.ts";
 import { parseTosStatement } from "../importers/tos-statement.ts";
 import { looksLikeDeltaCsv, parseDeltaCsv } from "../importers/delta-csv.ts";
+import { looksLikeRobinhoodCsv, parseRobinhoodCsv } from "../importers/robinhood-csv.ts";
 import { seal } from "../crypto/secrets.ts";
 import type { Goals } from "../domain/goals.ts";
 import { isDisplayZone, NEW_ACCOUNT_BROKERS } from "../domain/zones.ts";
@@ -294,8 +295,11 @@ export function forUser(userId: string) {
       const d = parseDeltaCsv(text, accountId);
       parsed = { fills: d.fills, events: [], warnings: d.warnings };
       if (!looksLikeDeltaCsv(text) && d.fills.length === 0) parsed.warnings = ["This doesn't look like a Delta trade history CSV."];
+    } else if (account.connector === "robinhood_csv") {
+      parsed = parseRobinhoodCsv(text, accountId);
     } else {
       parsed = parseTosStatement(text, accountId, account.timeZone);
+      if (looksLikeRobinhoodCsv(text)) parsed.warnings = ["This is a Robinhood report. Switch to your Robinhood account (or add one in Settings), then import it there."];
     }
     return saveFills(accountId, { source: "csv", fileName }, parsed);
   }

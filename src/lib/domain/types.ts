@@ -7,7 +7,7 @@
 export type Currency = "INR" | "USD";
 
 /** Which plug-in connector feeds an account. Add a value per new broker. */
-export type ConnectorId = "delta_india" | "schwab" | "tos_csv";
+export type ConnectorId = "delta_india" | "schwab" | "tos_csv" | "robinhood_csv";
 
 export type InstrumentType = "future" | "perpetual" | "option" | "stock";
 
