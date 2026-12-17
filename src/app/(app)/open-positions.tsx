@@ -46,6 +46,8 @@ export interface OpenRow {
   symbol: string;
   side: "long" | "short";
   openQty: number;
+  /** The largest the position got; more than openQty after a partial exit. */
+  maxQty: number;
   openCash: number;
   multiplier: number;
   avgEntry: number;
@@ -115,7 +117,8 @@ export function OpenPositions({
           : "Connecting…";
 
   const pct = (r: OpenRow, pnl: number | null) => {
-    const cost = r.openQty * r.avgEntry * (r.multiplier || 1);
+    // Running P&L covers the whole trade (partial exits included), so measure it against everything put in.
+    const cost = Math.max(r.maxQty, r.openQty) * r.avgEntry * (r.multiplier || 1);
     return pnl != null && cost > 0 ? pnl / cost : null;
   };
   const items = rows.map((r, i) => {
@@ -129,7 +132,7 @@ export function OpenPositions({
       name: about?.profile?.name,
       state: planState(r.side, prices[r.symbol]?.price, r.stop, r.target),
       planR: plannedR(r.side, r.avgEntry, r.stop, r.target),
-      nowR: liveR(r.side, r.avgEntry, r.stop, r.openQty, r.multiplier, pnls[i]),
+      nowR: liveR(r.side, r.avgEntry, r.stop, Math.max(r.maxQty, r.openQty), r.multiplier, pnls[i]),
     };
   });
   const withPnl = items.filter((x) => x.pnl != null);
@@ -238,7 +241,10 @@ export function OpenPositions({
                         </span>
                       )}
                     </th>
-                    <td className="px-3 py-1.5 text-right num">{x.r.openQty}</td>
+                    <td className="px-3 py-1.5 text-right num">
+                      {x.r.openQty}
+                      {x.r.maxQty > x.r.openQty + 1e-9 && <span className="block text-xs text-subtle">of {x.r.maxQty} · part sold</span>}
+                    </td>
                     <td className="px-3 py-1.5 text-right num">{fmtPrice(x.r.avgEntry, currency)}</td>
                     <td className="px-3 py-1.5 text-right num">{x.now != null ? fmtPrice(x.now, currency) : <span className="text-subtle">—</span>}</td>
                     <td className="px-3 py-1.5 text-right">
@@ -293,8 +299,9 @@ export function OpenPositions({
             </table>
           </div>
           <p className="border-t border-border px-4 pt-2.5 text-xs text-subtle md:px-5">
-            Stop and target come from each trade&apos;s plan on its trade page. A red row is past its stop; a green row has reached its target. R now is the open
-            P&L in units of the risk to your stop; R plan is the reward to target ÷ that risk.
+            Stop and target come from each trade&apos;s plan on its trade page. A red row is past its stop; a green row has reached its target. P&L covers the whole
+            trade, including any part already sold, and P&L % is measured against everything you put in. R now is that P&L in units of the risk to your
+            stop; R plan is the reward to target ÷ that risk.
           </p>
           <p className="px-4 pb-2.5 pt-1 text-xs text-subtle md:px-5">
             {feed === "delta" ? (

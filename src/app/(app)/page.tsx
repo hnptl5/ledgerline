@@ -100,6 +100,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
             symbol: t.symbol,
             side: t.side,
             openQty: t.openQty!,
+            maxQty: t.maxQty,
             openCash: t.openCash!,
             multiplier: t.multiplier || 1,
             avgEntry: t.avgEntry,
