@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { usePref } from "@/lib/use-pref";
 
 type Pref = "dark" | "light" | "system";
 const NEXT: Record<Pref, Pref> = { dark: "light", light: "system", system: "dark" };
@@ -14,11 +15,10 @@ function apply(pref: Pref) {
 
 /** Cycles dark → light → same as the computer. Remembered in this browser. */
 export function ThemeSwitch() {
-  const [pref, setPref] = useState<Pref>("dark");
-  useEffect(() => {
-    const saved = localStorage.getItem("ll-theme");
-    if (saved === "light" || saved === "system") setPref(saved);
-  }, []);
+  const [raw, setRaw] = usePref("ll-theme", "dark");
+  const pref: Pref = raw === "light" || raw === "system" ? raw : "dark";
+  // <html data-theme> is set before paint by the root layout's script; here it changes on a click,
+  // or when the computer switches while following it.
   useEffect(() => {
     if (pref !== "system") return;
     const mq = matchMedia("(prefers-color-scheme: light)");
@@ -26,19 +26,14 @@ export function ThemeSwitch() {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, [pref]);
-  const change = () => {
-    const next = NEXT[pref];
-    setPref(next);
-    apply(next);
-    try {
-      localStorage.setItem("ll-theme", next);
-    } catch {}
-  };
   const Icon = pref === "light" ? Sun : pref === "system" ? Monitor : Moon;
   return (
     <button
       type="button"
-      onClick={change}
+      onClick={() => {
+        apply(NEXT[pref]);
+        setRaw(NEXT[pref]);
+      }}
       aria-label={`Theme: ${LABEL[pref]}. Switch to ${LABEL[NEXT[pref]]}`}
       title={`Theme: ${LABEL[pref]}`}
       className="grid size-10 shrink-0 place-items-center rounded-md text-muted hover:bg-surface-raised hover:text-fg"

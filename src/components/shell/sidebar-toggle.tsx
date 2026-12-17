@@ -1,20 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { usePref } from "@/lib/use-pref";
 
 /** Collapses the desktop sidebar to icons and back; remembered in this browser. */
 export function SidebarToggle() {
-  const [collapsed, setCollapsed] = useState(false);
-  useEffect(() => setCollapsed(document.documentElement.dataset.sidebar === "collapsed"), []);
+  const [pref, setPref] = usePref("ll-sidebar", "open");
+  const collapsed = pref === "collapsed";
+  // <html data-sidebar> is set before paint by the root layout's script, and changed here only on a click.
   const toggle = () => {
-    const next = !collapsed;
-    setCollapsed(next);
-    if (next) document.documentElement.dataset.sidebar = "collapsed";
-    else delete document.documentElement.dataset.sidebar;
-    try {
-      localStorage.setItem("ll-sidebar", next ? "collapsed" : "open");
-    } catch {}
+    if (collapsed) delete document.documentElement.dataset.sidebar;
+    else document.documentElement.dataset.sidebar = "collapsed";
+    setPref(collapsed ? "open" : "collapsed");
   };
   const Icon = collapsed ? PanelLeftOpen : PanelLeftClose;
   return (

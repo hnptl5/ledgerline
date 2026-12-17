@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Badge, Card, PnL } from "@/components/ui/display";
+import { ChevronRight, TriangleAlert } from "lucide-react";
+import { Card, PnL } from "@/components/ui/display";
+import { cn } from "@/lib/cn";
+import { usePref } from "@/lib/use-pref";
 import { fmtPrice } from "@/lib/display";
 import { ago, runningPnl } from "@/lib/domain/live";
 import type { Currency } from "@/lib/format";
@@ -31,7 +34,10 @@ function useStockInfo(symbols: string[]): StockInfo {
   return info.list === list ? info.info : {};
 }
 
-/** Reports within two weeks get a warning badge. */
+type SortKey = "symbol" | "qty" | "entry" | "now" | "pnl" | "pct";
+const OPEN_KEY = "ll-positions-open";
+
+/** Reports within two weeks get a warning mark. */
 const SOON_DAYS = 14;
 
 export interface OpenRow {
@@ -69,6 +75,11 @@ export function OpenPositions({
   syncedAt?: string;
   syncFailed?: boolean;
 }) {
+  // Closed to one summary line by default; the choice is kept in this browser.
+  const [openPref, setOpenPref] = usePref(OPEN_KEY, "0");
+  const open = openPref === "1";
+  const toggle = () => setOpenPref(open ? "0" : "1");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "pnl", dir: -1 });
   const symbols = rows.map((r) => r.symbol);
   const delta = useDeltaPrices(feed === "delta" ? symbols : [], rate);
   const stocks = useStockPrices(feed === "stocks" ? rows.filter((r) => r.stock).map((r) => r.symbol) : []);
@@ -86,7 +97,6 @@ export function OpenPositions({
 
   const pnls = rows.map((r) => (prices[r.symbol] ? runningPnl(r, prices[r.symbol].price) : null));
   const known = pnls.filter((p): p is number => p != null);
-  const total = known.length === rows.length && rows.length > 1 ? known.reduce((a, b) => a + b, 0) : null;
   const status = !live
     ? null
     : failed
@@ -101,78 +111,149 @@ export function OpenPositions({
             : "Live"
           : "Connecting…";
 
+  const pct = (r: OpenRow, pnl: number | null) => {
+    const cost = r.openQty * r.avgEntry * (r.multiplier || 1);
+    return pnl != null && cost > 0 ? pnl / cost : null;
+  };
+  const items = rows.map((r, i) => {
+    const about = info[r.symbol];
+    return {
+      r,
+      pnl: pnls[i],
+      pct: pct(r, pnls[i]),
+      now: prices[r.symbol]?.price,
+      earnings: about?.earnings && about.earnings.date <= soon ? about.earnings : null,
+      name: about?.profile?.name,
+    };
+  });
+  const withPnl = items.filter((x) => x.pnl != null);
+  const best = withPnl.length > 1 ? withPnl.reduce((a, b) => (b.pnl! > a.pnl! ? b : a)) : null;
+  const worst = withPnl.length > 1 ? withPnl.reduce((a, b) => (b.pnl! < a.pnl! ? b : a)) : null;
+  const sum = withPnl.reduce((a, x) => a + x.pnl!, 0);
+  const sorted = [...items].sort((a, b) => {
+    const k = (x: (typeof items)[number]): number | string =>
+      sort.key === "symbol" ? x.r.label : sort.key === "qty" ? x.r.openQty : sort.key === "entry" ? x.r.avgEntry : sort.key === "now" ? (x.now ?? -Infinity) : sort.key === "pct" ? (x.pct ?? -Infinity) : (x.pnl ?? -Infinity);
+    const A = k(a), B = k(b);
+    return (A > B ? 1 : A < B ? -1 : 0) * sort.dir;
+  });
+  const head = (key: SortKey, label: string, right = true) => (
+    <th scope="col" aria-sort={sort.key === key ? (sort.dir > 0 ? "ascending" : "descending") : "none"} className={cn("px-3 py-2 font-medium", right && "text-right")}>
+      <button type="button" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir > 0 ? -1 : 1) : key === "symbol" ? 1 : -1 }))} className="hover:text-fg">
+        {label}
+        {sort.key === key ? (sort.dir > 0 ? " ↑" : " ↓") : ""}
+      </button>
+    </th>
+  );
+  const money = (n: number) => <PnL amount={n} currency={currency} />;
+  const isLive = status === "Live" || status?.startsWith("Live ·");
+
   return (
-    <Card className="flex flex-col gap-1 p-0 md:p-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 md:px-5">
-        <h2 className="flex items-center gap-2 text-lg text-fg">
-          Open positions
-          {status && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
-              {status.startsWith("Live ·") || status === "Live" ? <span aria-hidden className="size-2 rounded-pill bg-profit motion-safe:animate-pulse" /> : null}
-              {status}
-            </span>
-          )}
-        </h2>
-        {total != null && (
-          <span className="flex items-baseline gap-2 text-sm text-muted">
-            Total <PnL amount={total} currency={currency} />
+    <Card className="p-0 md:p-0">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls="open-positions-table"
+        className="flex w-full flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 text-left text-sm hover:bg-surface-raised md:px-5"
+      >
+        <span className="flex items-center gap-2 font-semibold text-fg">
+          <ChevronRight aria-hidden className={cn("size-4 text-muted transition-transform", open && "rotate-90")} />
+          {rows.length} open position{rows.length === 1 ? "" : "s"}
+        </span>
+        {withPnl.length > 0 && (
+          <span className="flex items-baseline gap-1.5 text-muted">
+            Total {money(sum)}
+            {withPnl.length < rows.length && <span className="text-xs text-subtle">({withPnl.length} of {rows.length} priced)</span>}
           </span>
         )}
-      </div>
-      <ul>
-        {rows.map((r, i) => {
-          const p = prices[r.symbol];
-          const pnl = pnls[i];
-          const about = info[r.symbol];
-          const earnings = about?.earnings && about.earnings.date <= soon ? about.earnings : null;
-          return (
-            <li key={r.id} className="border-t border-border first:border-0">
-              <Link href={`/trades/${r.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-raised md:px-5">
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-sm font-semibold text-fg">{r.label}</span>
-                    <Badge tone={r.side === "long" ? "accent" : "neutral"}>{r.side === "long" ? "Long" : "Short"}</Badge>
-                    {earnings && <Badge tone="warning">{earningsLabel(earnings)}</Badge>}
-                  </span>
-                  {about?.profile && <span className="truncate text-xs text-subtle">{about.profile.name}</span>}
-                  <span className="text-xs text-muted num">
-                    {r.openQty} @ {fmtPrice(r.avgEntry, currency)}
-                    {p && <> · now {fmtPrice(p.price, currency)}</>}
-                  </span>
-                </span>
-                {pnl != null ? (
-                  <PnL amount={pnl} currency={currency} size="lg" />
-                ) : (
-                  <span className="text-right text-xs text-subtle">
-                    {!live || (feed === "stocks" && !r.stock) ? "No live price" : failed ? "No price" : "…"}
-                  </span>
-                )}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="border-t border-border px-4 py-3 text-xs text-subtle md:px-5">
-        {feed === "delta" ? (
+        {best && worst && best !== worst && (
           <>
-            Running P&L before fees and funding, at Delta&apos;s mark price{currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
-            {syncFailed ? " (the last one failed, so this may be out of date)" : syncedAt ? ` (${ago(syncedAt)})` : ""}
-            {" · "}
-            <Link href="/import" className="text-accent hover:underline">
-              Sync status
-            </Link>
+            <span className="flex items-baseline gap-1.5 text-muted">Best {best.r.label} {money(best.pnl!)}</span>
+            <span className="flex items-baseline gap-1.5 text-muted">Worst {worst.r.label} {money(worst.pnl!)}</span>
           </>
-        ) : notConfigured ? (
-          <>Live stock prices aren&apos;t set up yet: they need a free Finnhub API key added on the server (FINNHUB_API_KEY). Positions as of your last import.</>
-        ) : feed === "stocks" ? (
-          <>
-            Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). Earnings dates and company names
-            from Finnhub. Positions as of your last import.
-          </>
-        ) : (
-          <>Open positions from your imports.</>
         )}
-      </p>
+        {items.some((x) => x.earnings) && (
+          <span className="inline-flex items-center gap-1 text-xs text-warning">
+            <TriangleAlert aria-hidden className="size-3.5" /> Earnings soon
+          </span>
+        )}
+        {status && (
+          <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+            {isLive && <span aria-hidden className="size-2 rounded-pill bg-profit motion-safe:animate-pulse" />}
+            {status}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div id="open-positions-table" className="border-t border-border">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[36rem] text-sm">
+              <caption className="sr-only">Open positions with running P&amp;L. Select a column to sort.</caption>
+              <thead className="text-left text-xs text-muted">
+                <tr className="border-b border-border">
+                  {head("symbol", "Symbol", false)}
+                  {head("qty", "Qty")}
+                  {head("entry", "Entry")}
+                  {head("now", "Now")}
+                  {head("pnl", "P&L")}
+                  {head("pct", "P&L %")}
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map((x) => (
+                  <tr key={x.r.id} className="border-b border-border last:border-0 hover:bg-surface-raised">
+                    <th scope="row" className="max-w-56 px-3 py-1.5 text-left font-normal">
+                      <Link href={`/trades/${x.r.id}`} className="inline-flex max-w-full items-center gap-1.5 font-semibold text-fg hover:text-accent" title={x.name}>
+                        <span className="truncate">{x.r.label}</span>
+                        <span className={cn("text-xs font-medium", x.r.side === "long" ? "text-accent" : "text-muted")}>{x.r.side === "long" ? "L" : "S"}</span>
+                        <span className="sr-only">{x.r.side === "long" ? "long" : "short"}</span>
+                      </Link>
+                      {x.earnings && (
+                        <span className="ml-1.5 inline-flex align-middle text-warning" title={earningsLabel(x.earnings)}>
+                          <TriangleAlert aria-hidden className="size-3.5" />
+                          <span className="sr-only">{earningsLabel(x.earnings)}</span>
+                        </span>
+                      )}
+                    </th>
+                    <td className="px-3 py-1.5 text-right num">{x.r.openQty}</td>
+                    <td className="px-3 py-1.5 text-right num">{fmtPrice(x.r.avgEntry, currency)}</td>
+                    <td className="px-3 py-1.5 text-right num">{x.now != null ? fmtPrice(x.now, currency) : <span className="text-subtle">—</span>}</td>
+                    <td className="px-3 py-1.5 text-right">
+                      {x.pnl != null ? (
+                        money(x.pnl)
+                      ) : (
+                        <span className="text-xs text-subtle">{!live || (feed === "stocks" && !x.r.stock) ? "No live price" : failed ? "No price" : "…"}</span>
+                      )}
+                    </td>
+                    <td className={cn("px-3 py-1.5 text-right num", x.pct == null ? "text-subtle" : x.pct >= 0 ? "text-profit" : "text-loss")}>
+                      {x.pct == null ? "—" : `${x.pct >= 0 ? "+" : "−"}${Math.abs(x.pct * 100).toFixed(1)}%`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="border-t border-border px-4 py-2.5 text-xs text-subtle md:px-5">
+            {feed === "delta" ? (
+              <>
+                Running P&L before fees and funding, at Delta&apos;s mark price{currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
+                {syncFailed ? " (the last one failed, so this may be out of date)" : syncedAt ? ` (${ago(syncedAt)})` : ""}
+                {" · "}
+                <Link href="/import" className="text-accent hover:underline">
+                  Sync status
+                </Link>
+              </>
+            ) : notConfigured ? (
+              <>Live stock prices aren&apos;t set up yet: they need a free Finnhub API key added on the server (FINNHUB_API_KEY). Positions as of your last import.</>
+            ) : feed === "stocks" ? (
+              <>Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). ⚠ marks earnings within two weeks. Positions as of your last import.</>
+            ) : (
+              <>Open positions from your imports.</>
+            )}
+          </p>
+        </div>
+      )}
     </Card>
   );
 }
