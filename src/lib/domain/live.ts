@@ -23,3 +23,29 @@ export function ago(iso: string | undefined, now = Date.now()): string | undefin
   const d = Math.floor(s / 86400);
   return `${d} day${d === 1 ? "" : "s"} ago`;
 }
+
+export type PlanState = "past-stop" | "at-target" | null;
+
+/** Where the price sits against the plan: beyond the stop, at or beyond the target, or in between. */
+export function planState(side: "long" | "short", price: number | undefined, stop?: number, target?: number): PlanState {
+  if (price == null || !Number.isFinite(price)) return null;
+  const long = side === "long";
+  if (stop != null && (long ? price <= stop : price >= stop)) return "past-stop";
+  if (target != null && (long ? price >= target : price <= target)) return "at-target";
+  return null;
+}
+
+/** Planned reward ÷ risk from entry, stop and target, e.g. 2 for a 1:2 plan. Null without both, or a stop on the wrong side. */
+export function plannedR(side: "long" | "short", entry: number, stop?: number, target?: number): number | null {
+  if (stop == null || target == null) return null;
+  const risk = side === "long" ? entry - stop : stop - entry;
+  const reward = side === "long" ? target - entry : entry - target;
+  return risk > 0 ? Math.round((reward / risk) * 100) / 100 : null;
+}
+
+/** Running P&L in R: the open P&L ÷ the money at risk to the planned stop. */
+export function liveR(side: "long" | "short", entry: number, stop: number | undefined, qty: number, multiplier: number, pnl: number | null): number | null {
+  if (stop == null || pnl == null) return null;
+  const risk = (side === "long" ? entry - stop : stop - entry) * qty * (multiplier || 1);
+  return risk > 0 ? Math.round((pnl / risk) * 100) / 100 : null;
+}

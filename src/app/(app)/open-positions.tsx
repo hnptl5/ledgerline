@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronRight, TriangleAlert } from "lucide-react";
+import { ChevronRight, Target, TriangleAlert } from "lucide-react";
 import { Card, PnL } from "@/components/ui/display";
 import { cn } from "@/lib/cn";
 import { usePref } from "@/lib/use-pref";
 import { fmtPrice } from "@/lib/display";
-import { ago, runningPnl } from "@/lib/domain/live";
+import { ago, liveR, plannedR, planState, runningPnl } from "@/lib/domain/live";
 import type { Currency } from "@/lib/format";
 import { useDeltaPrices, useStockPrices } from "@/lib/market/use-delta-prices";
 import { addDays, earningsLabel, todayNY, type Earnings, type Profile } from "@/lib/market/finnhub";
@@ -34,7 +34,7 @@ function useStockInfo(symbols: string[]): StockInfo {
   return info.list === list ? info.info : {};
 }
 
-type SortKey = "symbol" | "qty" | "entry" | "now" | "pnl" | "pct";
+type SortKey = "symbol" | "qty" | "entry" | "now" | "pnl" | "pct" | "r";
 const OPEN_KEY = "ll-positions-open";
 
 /** Reports within two weeks get a warning mark. */
@@ -51,6 +51,9 @@ export interface OpenRow {
   avgEntry: number;
   /** A stock (not an option): stock prices cover only these. */
   stock?: boolean;
+  /** The plan from the trade's journal. */
+  stop?: number;
+  target?: number;
 }
 
 /**
@@ -124,6 +127,9 @@ export function OpenPositions({
       now: prices[r.symbol]?.price,
       earnings: about?.earnings && about.earnings.date <= soon ? about.earnings : null,
       name: about?.profile?.name,
+      state: planState(r.side, prices[r.symbol]?.price, r.stop, r.target),
+      planR: plannedR(r.side, r.avgEntry, r.stop, r.target),
+      nowR: liveR(r.side, r.avgEntry, r.stop, r.openQty, r.multiplier, pnls[i]),
     };
   });
   const withPnl = items.filter((x) => x.pnl != null);
@@ -132,7 +138,7 @@ export function OpenPositions({
   const sum = withPnl.reduce((a, x) => a + x.pnl!, 0);
   const sorted = [...items].sort((a, b) => {
     const k = (x: (typeof items)[number]): number | string =>
-      sort.key === "symbol" ? x.r.label : sort.key === "qty" ? x.r.openQty : sort.key === "entry" ? x.r.avgEntry : sort.key === "now" ? (x.now ?? -Infinity) : sort.key === "pct" ? (x.pct ?? -Infinity) : (x.pnl ?? -Infinity);
+      sort.key === "symbol" ? x.r.label : sort.key === "qty" ? x.r.openQty : sort.key === "entry" ? x.r.avgEntry : sort.key === "now" ? (x.now ?? -Infinity) : sort.key === "pct" ? (x.pct ?? -Infinity) : sort.key === "r" ? (x.nowR ?? -Infinity) : (x.pnl ?? -Infinity);
     const A = k(a), B = k(b);
     return (A > B ? 1 : A < B ? -1 : 0) * sort.dir;
   });
@@ -144,6 +150,9 @@ export function OpenPositions({
       </button>
     </th>
   );
+  const pastStop = items.filter((x) => x.state === "past-stop").length;
+  const atTarget = items.filter((x) => x.state === "at-target").length;
+  const fmtR = (n: number) => `${n < 0 ? "−" : ""}${Math.abs(n).toFixed(1)}R`;
   const money = (n: number) => <PnL amount={n} currency={currency} />;
   const isLive = status === "Live" || status?.startsWith("Live ·");
 
@@ -172,6 +181,16 @@ export function OpenPositions({
             <span className="flex items-baseline gap-1.5 text-muted">Worst {worst.r.label} {money(worst.pnl!)}</span>
           </>
         )}
+        {pastStop > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-sm bg-loss-soft px-1.5 py-0.5 text-xs font-medium text-loss">
+            <TriangleAlert aria-hidden className="size-3.5" /> {pastStop} past stop
+          </span>
+        )}
+        {atTarget > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-sm bg-profit-soft px-1.5 py-0.5 text-xs font-medium text-profit">
+            <Target aria-hidden className="size-3.5" /> {atTarget} at target
+          </span>
+        )}
         {items.some((x) => x.earnings) && (
           <span className="inline-flex items-center gap-1 text-xs text-warning">
             <TriangleAlert aria-hidden className="size-3.5" /> Earnings soon
@@ -188,7 +207,7 @@ export function OpenPositions({
       {open && (
         <div id="open-positions-table" className="border-t border-border">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-sm">
+            <table className="w-full min-w-[52rem] text-sm">
               <caption className="sr-only">Open positions with running P&amp;L. Select a column to sort.</caption>
               <thead className="text-left text-xs text-muted">
                 <tr className="border-b border-border">
@@ -198,11 +217,14 @@ export function OpenPositions({
                   {head("now", "Now")}
                   {head("pnl", "P&L")}
                   {head("pct", "P&L %")}
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Stop</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Target</th>
+                  {head("r", "R now / plan")}
                 </tr>
               </thead>
               <tbody>
                 {sorted.map((x) => (
-                  <tr key={x.r.id} className="border-b border-border last:border-0 hover:bg-surface-raised">
+                  <tr key={x.r.id} className={cn("border-b border-border last:border-0 hover:bg-surface-raised", x.state === "past-stop" && "bg-loss-soft", x.state === "at-target" && "bg-profit-soft")}>
                     <th scope="row" className="max-w-56 px-3 py-1.5 text-left font-normal">
                       <Link href={`/trades/${x.r.id}`} className="inline-flex max-w-full items-center gap-1.5 font-semibold text-fg hover:text-accent" title={x.name}>
                         <span className="truncate">{x.r.label}</span>
@@ -229,12 +251,52 @@ export function OpenPositions({
                     <td className={cn("px-3 py-1.5 text-right num", x.pct == null ? "text-subtle" : x.pct >= 0 ? "text-profit" : "text-loss")}>
                       {x.pct == null ? "—" : `${x.pct >= 0 ? "+" : "−"}${Math.abs(x.pct * 100).toFixed(1)}%`}
                     </td>
+                    <td className="px-3 py-1.5 text-right num">
+                      {x.r.stop == null ? (
+                        <span className="text-subtle">—</span>
+                      ) : x.state === "past-stop" ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-loss">
+                          <TriangleAlert aria-hidden className="size-3.5" />
+                          {fmtPrice(x.r.stop, currency)}
+                          <span className="sr-only">, price is past the stop</span>
+                        </span>
+                      ) : (
+                        fmtPrice(x.r.stop, currency)
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-right num">
+                      {x.r.target == null ? (
+                        <span className="text-subtle">—</span>
+                      ) : x.state === "at-target" ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-profit">
+                          <Target aria-hidden className="size-3.5" />
+                          {fmtPrice(x.r.target, currency)}
+                          <span className="sr-only">, price has reached the target</span>
+                        </span>
+                      ) : (
+                        fmtPrice(x.r.target, currency)
+                      )}
+                    </td>
+                    <td className="px-3 py-1.5 text-right num">
+                      {x.nowR == null && x.planR == null ? (
+                        <span className="text-subtle">—</span>
+                      ) : (
+                        <>
+                          <span className={cn(x.nowR == null ? "text-subtle" : x.nowR >= 0 ? "text-profit" : "text-loss")}>{x.nowR == null ? "—" : fmtR(x.nowR)}</span>
+                          <span className="text-subtle"> / {x.planR == null ? "—" : fmtR(x.planR)}</span>
+                        </>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="border-t border-border px-4 py-2.5 text-xs text-subtle md:px-5">
+          <p className="border-t border-border px-4 pt-2.5 text-xs text-subtle md:px-5">
+            Stop and target come from each trade&apos;s plan on its trade page. A red row is past its stop; a green row has reached its target. R now is the open
+            P&L in units of the risk to your stop; R plan is the reward to target ÷ that risk.
+          </p>
+          <p className="px-4 pb-2.5 pt-1 text-xs text-subtle md:px-5">
             {feed === "delta" ? (
               <>
                 Running P&L before fees and funding, at Delta&apos;s mark price{currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
@@ -247,7 +309,7 @@ export function OpenPositions({
             ) : notConfigured ? (
               <>Live stock prices aren&apos;t set up yet: they need a free Finnhub API key added on the server (FINNHUB_API_KEY). Positions as of your last import.</>
             ) : feed === "stocks" ? (
-              <>Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). ⚠ marks earnings within two weeks. Positions as of your last import.</>
+              <>Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). ⚠ beside a symbol marks earnings within two weeks. Positions as of your last import.</>
             ) : (
               <>Open positions from your imports.</>
             )}

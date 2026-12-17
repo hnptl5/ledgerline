@@ -104,6 +104,8 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
             multiplier: t.multiplier || 1,
             avgEntry: t.avgEntry,
             stock: t.instrument === "stock",
+            stop: t.journal.plannedStop,
+            target: t.journal.plannedTarget,
           }))}
           currency={cur}
           feed={isDelta ? "delta" : cur === "USD" ? "stocks" : null}

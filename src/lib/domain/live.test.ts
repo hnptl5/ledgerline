@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, runningPnl } from "./live.ts";
+import { ago, liveR, plannedR, planState, runningPnl } from "./live.ts";
 import { groupTrades } from "./grouping.ts";
 import { spreadLabels, withLivePrice } from "../market/candles.ts";
 import type { Fill } from "./types.ts";
@@ -51,4 +51,25 @@ test("ago reads naturally", () => {
   assert.equal(ago("2026-12-16T11:56:00Z", now), "4 min ago");
   assert.equal(ago("2026-12-16T09:00:00Z", now), "3 h ago");
   assert.equal(ago("2026-12-15T11:00:00Z", now), "1 day ago");
+});
+
+
+test("planState: long and short against stop and target", () => {
+  assert.equal(planState("long", 95, 96, 110), "past-stop");
+  assert.equal(planState("long", 110, 96, 110), "at-target");
+  assert.equal(planState("long", 100, 96, 110), null);
+  assert.equal(planState("short", 101, 100.5, 90), "past-stop");
+  assert.equal(planState("short", 89, 100.5, 90), "at-target");
+  assert.equal(planState("long", 100, undefined, undefined), null);
+  assert.equal(planState("long", undefined, 96, 110), null);
+});
+
+test("plannedR and liveR", () => {
+  assert.equal(plannedR("long", 100, 95, 110), 2);
+  assert.equal(plannedR("short", 100, 105, 85), 3);
+  assert.equal(plannedR("long", 100, 105, 110), null);
+  assert.equal(plannedR("long", 100, 95, undefined), null);
+  assert.equal(liveR("long", 100, 95, 10, 1, 25), 0.5);
+  assert.equal(liveR("short", 100, 105, 2, 1, -10), -1);
+  assert.equal(liveR("long", 100, undefined, 10, 1, 25), null);
 });
