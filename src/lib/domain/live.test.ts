@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ago, liveR, plannedR, planState, runningPnl } from "./live.ts";
+import { ago, liveR, plannedR, planState, priceForPnl, runningPnl } from "./live.ts";
 import { groupTrades } from "./grouping.ts";
 import { spreadLabels, withLivePrice } from "../market/candles.ts";
 import type { Fill } from "./types.ts";
@@ -54,22 +54,23 @@ test("ago reads naturally", () => {
 });
 
 
-test("planState: long and short against stop and target", () => {
-  assert.equal(planState("long", 95, 96, 110), "past-stop");
-  assert.equal(planState("long", 110, 96, 110), "at-target");
-  assert.equal(planState("long", 100, 96, 110), null);
-  assert.equal(planState("short", 101, 100.5, 90), "past-stop");
-  assert.equal(planState("short", 89, 100.5, 90), "at-target");
-  assert.equal(planState("long", 100, undefined, undefined), null);
-  assert.equal(planState("long", undefined, 96, 110), null);
+test("planState: money stop and target", () => {
+  assert.equal(planState(-50, 50, 150), "past-stop");
+  assert.equal(planState(-60, 50, 150), "past-stop");
+  assert.equal(planState(30.52, 50, 150), null);
+  assert.equal(planState(150, 50, 150), "at-target");
+  assert.equal(planState(10, undefined, undefined), null);
+  assert.equal(planState(null, 50, 150), null);
 });
 
-test("plannedR and liveR", () => {
-  assert.equal(plannedR("long", 100, 95, 110), 2);
-  assert.equal(plannedR("short", 100, 105, 85), 3);
-  assert.equal(plannedR("long", 100, 105, 110), null);
-  assert.equal(plannedR("long", 100, 95, undefined), null);
-  assert.equal(liveR("long", 100, 95, 10, 1, 25), 0.5);
-  assert.equal(liveR("short", 100, 105, 2, 1, -10), -1);
-  assert.equal(liveR("long", 100, undefined, 10, 1, 25), null);
+test("plannedR, liveR and priceForPnl", () => {
+  assert.equal(plannedR(50, 150), 3);
+  assert.equal(plannedR(30, 60), 2);
+  assert.equal(plannedR(undefined, 60), null);
+  assert.equal(liveR(30.52, 50), 0.61);
+  assert.equal(liveR(-3.48, 30), -0.12);
+  assert.equal(liveR(10, undefined), null);
+  assert.equal(priceForPnl("long", 100, 10, 1, -50), 95);
+  assert.equal(priceForPnl("short", 100, 10, 1, 150), 85);
+  assert.equal(priceForPnl("long", 10, 1, 1, -50), undefined);
 });

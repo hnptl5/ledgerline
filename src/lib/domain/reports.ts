@@ -156,15 +156,12 @@ export function byMistake<T extends Trade & { journal: { mistakes: string[] } }>
 
 type WithStop = Trade & { journal: { plannedStop?: number } };
 
-/**
- * Net P&L as a multiple of the money planned at risk (entry to planned stop,
- * on the largest size held). Undefined without a stop or while open.
- */
+/** Net P&L as a multiple of the money planned at risk. Undefined without a stop or while open. */
 export function rMultiple(t: WithStop): number | undefined {
-  const stop = t.journal.plannedStop;
-  if (!t.closedAt || stop == null) return undefined;
-  const risk = Math.abs(t.avgEntry - stop) * t.maxQty * (t.multiplier || 1);
-  return risk > 0 ? t.netPnl / risk : undefined;
+  // The plan's stop is the money at risk on the trade, not a price.
+  const risk = t.journal.plannedStop;
+  if (!t.closedAt || risk == null || !(risk > 0)) return undefined;
+  return t.netPnl / risk;
 }
 
 /** Where a trade ended, in R. A loss of exactly 1R (stopped where planned) counts as "up to 1R". */

@@ -72,18 +72,18 @@ test("mistakes: costliest first, clean trades last", async () => {
   assert.deepEqual(rows.map((r) => [r.label, r.net]), [["No stop", -13], ["FOMO", -10], ["No mistakes logged", 4]]);
 });
 
-test("R-multiples from the planned stop, size and contract size", async () => {
+test("R-multiples from the planned stop (money at risk)", async () => {
   const { rMultiple, rSummary, byR } = await import("./reports.ts");
-  const withStop = (net: number, stop: number | undefined, extra: Partial<Trade> = {}) => {
-    const t = trade({ openedAt: "2026-12-14T04:00:00Z", closedAt: "2026-12-14T05:00:00Z", netPnl: net, avgEntry: 100, maxQty: 2, multiplier: 10, ...extra });
+  const withStop = (net: number, stop: number | undefined) => {
+    const t = trade({ openedAt: "2026-12-14T04:00:00Z", closedAt: "2026-12-14T05:00:00Z", netPnl: net });
     return { ...t, journal: { ...t.journal, plannedStop: stop } };
   };
-  // Risk = |100 − 95| × 2 × 10 = 100.
-  assert.equal(rMultiple(withStop(250, 95)), 2.5);
-  assert.equal(rMultiple(withStop(-100, 105)), -1, "shorts use the distance too");
+  // Stop = 100 means 100 of money at risk.
+  assert.equal(rMultiple(withStop(250, 100)), 2.5);
+  assert.equal(rMultiple(withStop(-100, 100)), -1);
   assert.equal(rMultiple(withStop(50, undefined)), undefined);
-  assert.equal(rMultiple(withStop(50, 100)), undefined, "a stop at entry means no risk to divide by");
-  const set = [withStop(250, 95), withStop(-100, 95), withStop(-180, 95), withStop(40, 95), withStop(10, undefined)];
+  assert.equal(rMultiple(withStop(50, 0)), undefined, "no risk to divide by");
+  const set = [withStop(250, 100), withStop(-100, 100), withStop(-180, 100), withStop(40, 100), withStop(10, undefined)];
   const s = rSummary(set);
   assert.equal(s.closed, 5);
   assert.equal(s.withStop, 4);

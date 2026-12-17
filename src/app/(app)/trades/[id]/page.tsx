@@ -18,6 +18,7 @@ import { PlaybookCard } from "./playbook-card";
 import { MistakesCard } from "./mistakes-card";
 import { NewsCard } from "./news-card";
 import { capitalUsed, ownCapital, returnOnCapital } from "@/lib/domain/capital";
+import { liveR } from "@/lib/domain/live";
 
 export const metadata = { title: "Trade · Ledgerline" };
 
@@ -46,13 +47,9 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
   const zone = displayZone(account);
   const liveRate = !t.closedAt && !t.sample && account.connector === "delta_india" ? conversionRate("USD", account.currency) : null;
   const cur = account.currency;
-  const mult = fills[0]?.multiplier ?? 1;
 
-  // R multiple: net P&L divided by the money at risk between entry and planned stop.
-  const stop = t.journal.plannedStop;
-  const riskPerUnit = stop != null ? Math.abs(t.avgEntry - stop) : 0;
-  const risk = riskPerUnit * t.maxQty * mult;
-  const r = t.closedAt && risk > 0 ? t.netPnl / risk : null;
+  // R multiple: net P&L divided by the money planned at risk (the plan's stop is an amount, not a price).
+  const r = t.closedAt ? liveR(t.netPnl, t.journal.plannedStop) : null;
 
   return (
     <div className="flex flex-col gap-6">

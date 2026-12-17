@@ -98,7 +98,7 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="r-heading" className="text-lg text-fg">Results in R</h2>
           <p className="text-xs text-subtle">
-            R = net P&amp;L ÷ what you planned to risk (entry to planned stop). {r.withStop} of {r.closed} trades have a planned stop.
+            R = net P&amp;L ÷ the money you planned to risk (the stop on the trade's plan). {r.withStop} of {r.closed} trades have a planned stop.
           </p>
         </div>
         {r.withStop === 0 ? (

@@ -4,6 +4,7 @@ import { conversionRate } from "@/lib/brokers/delta/mapping";
 import { chartWindow } from "@/lib/market/candles";
 import { deltaCandles } from "@/lib/market/delta-candles";
 import type { BrokerAccount, Fill, Trade, TradeJournal } from "@/lib/domain/types";
+import { priceForPnl } from "@/lib/domain/live";
 
 function Frame({ children, note }: { children: React.ReactNode; note?: string }) {
   return (
@@ -72,8 +73,8 @@ export async function ChartCard({
         fills={fills.map((f) => ({ time: Date.parse(f.time), side: f.side, qty: f.qty, price: f.price }))}
         openedAt={opened}
         closedAt={closed}
-        stop={journal.plannedStop}
-        target={journal.plannedTarget}
+        stop={journal.plannedStop != null ? priceForPnl(trade.side, trade.avgEntry, trade.maxQty, trade.multiplier, -journal.plannedStop) : undefined}
+        target={journal.plannedTarget != null ? priceForPnl(trade.side, trade.avgEntry, trade.maxQty, trade.multiplier, journal.plannedTarget) : undefined}
         multiplier={trade.multiplier || 1}
         currency={account.currency}
         zone={zone}

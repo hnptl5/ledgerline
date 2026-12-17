@@ -163,7 +163,7 @@ export function PlanCard({
     const s = parse("stop");
     const t = parse("target");
     if (Number.isNaN(s) || Number.isNaN(t)) {
-      setError("Enter prices as positive numbers, or leave them blank.");
+      setError("Enter amounts as positive numbers, or leave them blank.");
       return;
     }
     setError(undefined);
@@ -178,11 +178,11 @@ export function PlanCard({
       <form suppressHydrationWarning onSubmit={submit} onChange={() => setSaved(false)} className="flex flex-col gap-3" noValidate>
         <div>
           <h2 className="text-lg text-fg">Plan</h2>
-          <p className="text-sm text-muted">Your planned stop turns P&L into an R multiple.</p>
+          <p className="text-sm text-muted">The money you&apos;ll risk and aim to make on this trade. Risk {prefix}50 to make {prefix}150 is a 3R plan.</p>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Input label="Planned stop" name="stop" prefix={prefix} inputMode="decimal" defaultValue={stop ?? ""} error={error} />
-          <Input label="Planned target" name="target" prefix={prefix} inputMode="decimal" defaultValue={target ?? ""} />
+          <Input label="Risk (stop)" name="stop" prefix={prefix} inputMode="decimal" defaultValue={stop ?? ""} error={error} />
+          <Input label="Reward (target)" name="target" prefix={prefix} inputMode="decimal" defaultValue={target ?? ""} />
         </div>
         <div className="flex items-center gap-3">
           <Button type="submit" variant="secondary" loading={pending}>

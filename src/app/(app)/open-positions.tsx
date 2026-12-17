@@ -130,9 +130,9 @@ export function OpenPositions({
       now: prices[r.symbol]?.price,
       earnings: about?.earnings && about.earnings.date <= soon ? about.earnings : null,
       name: about?.profile?.name,
-      state: planState(r.side, prices[r.symbol]?.price, r.stop, r.target),
-      planR: plannedR(r.side, r.avgEntry, r.stop, r.target),
-      nowR: liveR(r.side, r.avgEntry, r.stop, Math.max(r.maxQty, r.openQty), r.multiplier, pnls[i]),
+      state: planState(pnls[i], r.stop, r.target),
+      planR: plannedR(r.stop, r.target),
+      nowR: liveR(pnls[i], r.stop),
     };
   });
   const withPnl = items.filter((x) => x.pnl != null);
@@ -220,14 +220,14 @@ export function OpenPositions({
                   {head("now", "Now")}
                   {head("pnl", "P&L")}
                   {head("pct", "P&L %")}
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Stop</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Stop (risk)</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Target</th>
                   {head("r", "R now / plan")}
                 </tr>
               </thead>
               <tbody>
                 {sorted.map((x) => (
-                  <tr key={x.r.id} className={cn("border-b border-border last:border-0 hover:bg-surface-raised", x.state === "past-stop" && "bg-loss-soft", x.state === "at-target" && "bg-profit-soft")}>
+                  <tr key={x.r.id} className="border-b border-border last:border-0 hover:bg-surface-raised">
                     <th scope="row" className="max-w-56 px-3 py-1.5 text-left font-normal">
                       <Link href={`/trades/${x.r.id}`} className="inline-flex max-w-full items-center gap-1.5 font-semibold text-fg hover:text-accent" title={x.name}>
                         <span className="truncate">{x.r.label}</span>
@@ -263,11 +263,11 @@ export function OpenPositions({
                       ) : x.state === "past-stop" ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-loss">
                           <TriangleAlert aria-hidden className="size-3.5" />
-                          {fmtPrice(x.r.stop, currency)}
-                          <span className="sr-only">, price is past the stop</span>
+                          −{fmtPrice(x.r.stop, currency)}
+                          <span className="sr-only">, the loss has passed the planned stop</span>
                         </span>
                       ) : (
-                        fmtPrice(x.r.stop, currency)
+                        <>−{fmtPrice(x.r.stop, currency)}</>
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-right num">
@@ -276,11 +276,11 @@ export function OpenPositions({
                       ) : x.state === "at-target" ? (
                         <span className="inline-flex items-center gap-1 font-semibold text-profit">
                           <Target aria-hidden className="size-3.5" />
-                          {fmtPrice(x.r.target, currency)}
-                          <span className="sr-only">, price has reached the target</span>
+                          +{fmtPrice(x.r.target, currency)}
+                          <span className="sr-only">, the profit has reached the target</span>
                         </span>
                       ) : (
-                        fmtPrice(x.r.target, currency)
+                        <>+{fmtPrice(x.r.target, currency)}</>
                       )}
                     </td>
                     <td className="px-3 py-1.5 text-right num">
@@ -299,9 +299,9 @@ export function OpenPositions({
             </table>
           </div>
           <p className="border-t border-border px-4 pt-2.5 text-xs text-subtle md:px-5">
-            Stop and target come from each trade&apos;s plan on its trade page. A red row is past its stop; a green row has reached its target. P&L covers the whole
-            trade, including any part already sold, and P&L % is measured against everything you put in. R now is that P&L in units of the risk to your
-            stop; R plan is the reward to target ÷ that risk.
+            Stop and target are the money you planned to risk and to make, from each trade&apos;s plan on its trade page. The stop turns red once the loss
+            reaches it; the target turns green once the profit does. P&L covers the whole
+            trade, including any part already sold, and P&L % is measured against everything you put in. R now is that P&L ÷ your planned risk; R plan is target ÷ stop.
           </p>
           <p className="px-4 pb-2.5 pt-1 text-xs text-subtle md:px-5">
             {feed === "delta" ? (
