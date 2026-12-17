@@ -4,9 +4,10 @@
  *   node --conditions=react-server --env-file=.env.sync scripts/robinhood-import.ts .private/robinhood-executions.json          (preview)
  *   node --conditions=react-server --env-file=.env.sync scripts/robinhood-import.ts .private/robinhood-executions.json --apply  (write)
  * Fills already in Ledgerline (same Robinhood execution id) are skipped.
+ *   ... scripts/robinhood-import.ts --last   prints the newest Robinhood fill time (UTC) and exits.
  */
 import { readFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "../src/lib/db/client.ts";
 import { saveFills } from "../src/lib/data/repo.ts";
 import { executionsToFills, type RobinhoodExecution } from "../src/lib/brokers/robinhood/executions.ts";
@@ -14,6 +15,13 @@ import { groupTrades } from "../src/lib/domain/grouping.ts";
 
 const file = process.argv[2];
 const apply = process.argv.includes("--apply");
+if (file === "--last") {
+  const db = getDb();
+  const [acc] = await db.select().from(schema.brokerAccount).where(eq(schema.brokerAccount.connector, "robinhood_csv"));
+  const [row] = acc ? await db.select({ time: schema.fill.time }).from(schema.fill).where(eq(schema.fill.accountId, acc.id)).orderBy(desc(schema.fill.time)).limit(1) : [];
+  console.log(row ? new Date(row.time).toISOString() : "none");
+  process.exit(0);
+}
 if (!file) {
   console.log("Give the executions file, e.g. .private/robinhood-executions.json");
   process.exit(1);
