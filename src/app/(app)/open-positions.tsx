@@ -34,7 +34,7 @@ function useStockInfo(symbols: string[]): StockInfo {
   return info.list === list ? info.info : {};
 }
 
-type SortKey = "symbol" | "qty" | "entry" | "now" | "pnl" | "pct" | "r";
+type SortKey = "symbol" | "qty" | "entry" | "now" | "pnl" | "net" | "pct" | "r";
 const OPEN_KEY = "ll-positions-open";
 
 /** Reports within two weeks get a warning mark. */
@@ -49,6 +49,8 @@ export interface OpenRow {
   /** The largest the position got; more than openQty after a partial exit. */
   maxQty: number;
   openCash: number;
+  /** Fees (−) and funding (±) already booked on this open trade: its net P&L so far. */
+  paid?: number;
   multiplier: number;
   avgEntry: number;
   /** A stock (not an option): stock prices cover only these. */
@@ -121,27 +123,32 @@ export function OpenPositions({
     const cost = Math.max(r.maxQty, r.openQty) * r.avgEntry * (r.multiplier || 1);
     return pnl != null && cost > 0 ? pnl / cost : null;
   };
+  // P&L after the fees and funding already booked; the exit fee comes when the trade closes.
+  const afterFees = (r: OpenRow, pnl: number | null) => (pnl == null ? null : Math.round((pnl + (r.paid ?? 0)) * 100) / 100);
+  const hasFees = rows.some((r) => (r.paid ?? 0) !== 0);
   const items = rows.map((r, i) => {
     const about = info[r.symbol];
     return {
       r,
       pnl: pnls[i],
-      pct: pct(r, pnls[i]),
+      net: afterFees(r, pnls[i]),
+      pct: pct(r, afterFees(r, pnls[i])),
       now: prices[r.symbol]?.price,
       earnings: about?.earnings && about.earnings.date <= soon ? about.earnings : null,
       name: about?.profile?.name,
-      state: planState(pnls[i], r.stop, r.target),
+      state: planState(afterFees(r, pnls[i]), r.stop, r.target),
       planR: plannedR(r.stop, r.target),
-      nowR: liveR(pnls[i], r.stop),
+      nowR: liveR(afterFees(r, pnls[i]), r.stop),
     };
   });
   const withPnl = items.filter((x) => x.pnl != null);
-  const best = withPnl.length > 1 ? withPnl.reduce((a, b) => (b.pnl! > a.pnl! ? b : a)) : null;
-  const worst = withPnl.length > 1 ? withPnl.reduce((a, b) => (b.pnl! < a.pnl! ? b : a)) : null;
+  const best = withPnl.length > 1 ? withPnl.reduce((a, b) => (b.net! > a.net! ? b : a)) : null;
+  const worst = withPnl.length > 1 ? withPnl.reduce((a, b) => (b.net! < a.net! ? b : a)) : null;
   const sum = withPnl.reduce((a, x) => a + x.pnl!, 0);
+  const sumNet = withPnl.reduce((a, x) => a + x.net!, 0);
   const sorted = [...items].sort((a, b) => {
     const k = (x: (typeof items)[number]): number | string =>
-      sort.key === "symbol" ? x.r.label : sort.key === "qty" ? x.r.openQty : sort.key === "entry" ? x.r.avgEntry : sort.key === "now" ? (x.now ?? -Infinity) : sort.key === "pct" ? (x.pct ?? -Infinity) : sort.key === "r" ? (x.nowR ?? -Infinity) : (x.pnl ?? -Infinity);
+      sort.key === "symbol" ? x.r.label : sort.key === "qty" ? x.r.openQty : sort.key === "entry" ? x.r.avgEntry : sort.key === "now" ? (x.now ?? -Infinity) : sort.key === "pct" ? (x.pct ?? -Infinity) : sort.key === "r" ? (x.nowR ?? -Infinity) : sort.key === "net" ? (x.net ?? -Infinity) : (x.pnl ?? -Infinity);
     const A = k(a), B = k(b);
     return (A > B ? 1 : A < B ? -1 : 0) * sort.dir;
   });
@@ -175,13 +182,14 @@ export function OpenPositions({
         {withPnl.length > 0 && (
           <span className="flex items-baseline gap-1.5 text-muted">
             Total {money(sum)}
+            {hasFees && <>· after fees {money(Math.round(sumNet * 100) / 100)}</>}
             {withPnl.length < rows.length && <span className="text-xs text-subtle">({withPnl.length} of {rows.length} priced)</span>}
           </span>
         )}
         {best && worst && best !== worst && (
           <>
-            <span className="flex items-baseline gap-1.5 text-muted">Best {best.r.label} {money(best.pnl!)}</span>
-            <span className="flex items-baseline gap-1.5 text-muted">Worst {worst.r.label} {money(worst.pnl!)}</span>
+            <span className="flex items-baseline gap-1.5 text-muted">Best {best.r.label} {money(best.net!)}</span>
+            <span className="flex items-baseline gap-1.5 text-muted">Worst {worst.r.label} {money(worst.net!)}</span>
           </>
         )}
         {pastStop > 0 && (
@@ -210,7 +218,7 @@ export function OpenPositions({
       {open && (
         <div id="open-positions-table" className="border-t border-border">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[52rem] text-sm">
+            <table className="w-full min-w-[58rem] text-sm">
               <caption className="sr-only">Open positions with running P&amp;L. Select a column to sort.</caption>
               <thead className="text-left text-xs text-muted">
                 <tr className="border-b border-border">
@@ -218,7 +226,8 @@ export function OpenPositions({
                   {head("qty", "Qty")}
                   {head("entry", "Entry")}
                   {head("now", "Now")}
-                  {head("pnl", "P&L")}
+                  {head("pnl", hasFees ? "P&L before fees" : "P&L")}
+                  {hasFees && head("net", "After fees")}
                   {head("pct", "P&L %")}
                   <th scope="col" className="px-3 py-2 text-right font-medium">Stop (risk)</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Target</th>
@@ -254,6 +263,11 @@ export function OpenPositions({
                         <span className="text-xs text-subtle">{!live || (feed === "stocks" && !x.r.stock) ? "No live price" : failed ? "No price" : "…"}</span>
                       )}
                     </td>
+                    {hasFees && (
+                      <td className="px-3 py-1.5 text-right" title={x.r.paid ? `Fees and funding so far: ${fmtPrice(x.r.paid, currency)}` : undefined}>
+                        {x.net != null ? money(x.net) : <span className="text-subtle">—</span>}
+                      </td>
+                    )}
                     <td className={cn("px-3 py-1.5 text-right num", x.pct == null ? "text-subtle" : x.pct >= 0 ? "text-profit" : "text-loss")}>
                       {x.pct == null ? "—" : `${x.pct >= 0 ? "+" : "−"}${Math.abs(x.pct * 100).toFixed(1)}%`}
                     </td>
@@ -301,12 +315,13 @@ export function OpenPositions({
           <p className="border-t border-border px-4 pt-2.5 text-xs text-subtle md:px-5">
             Stop and target are the money you planned to risk and to make, from each trade&apos;s plan on its trade page. The stop turns red once the loss
             reaches it; the target turns green once the profit does. P&L covers the whole
-            trade, including any part already sold, and P&L % is measured against everything you put in. R now is that P&L ÷ your planned risk; R plan is target ÷ stop.
+            trade, including any part already sold. After fees takes off the fees and funding booked so far (the exit fee comes when you close); P&L %, R,
+            stop and target use it, and P&L % is measured against everything you put in. R now is that P&L ÷ your planned risk; R plan is target ÷ stop.
           </p>
           <p className="px-4 pb-2.5 pt-1 text-xs text-subtle md:px-5">
             {feed === "delta" ? (
               <>
-                Running P&L before fees and funding, at Delta&apos;s mark price{currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
+                Prices are Delta&apos;s mark price{currency === "INR" ? ", in ₹ at ×85" : ""}. Positions as of the last sync
                 {syncFailed ? " (the last one failed, so this may be out of date)" : syncedAt ? ` (${ago(syncedAt)})` : ""}
                 {" · "}
                 <Link href="/import" className="text-accent hover:underline">
@@ -316,7 +331,7 @@ export function OpenPositions({
             ) : notConfigured ? (
               <>Live stock prices aren&apos;t set up yet: they need a free Finnhub API key added on the server (FINNHUB_API_KEY). Positions as of your last import.</>
             ) : feed === "stocks" ? (
-              <>Running P&L before fees, at the latest US stock price (Finnhub, every 15 s while this page is open). ⚠ beside a symbol marks earnings within two weeks. Positions as of your last import.</>
+              <>Prices are the latest US stock price (Finnhub, every 15 s while this page is open). ⚠ beside a symbol marks earnings within two weeks. Positions as of your last import.</>
             ) : (
               <>Open positions from your imports.</>
             )}
