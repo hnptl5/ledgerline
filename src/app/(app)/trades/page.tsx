@@ -11,6 +11,8 @@ import { listMistakes, listPlaybooks, listTags, listTrades, type TradeFilter, ty
 import { BULK_FORM, BulkBar, SelectAll } from "./bulk-bar";
 import { displaySymbol, displayZone, fmtDateTime, fmtPrice, holdTime, zoneLabel } from "@/lib/display";
 import type { BrokerAccount } from "@/lib/domain/types";
+import { capitalUsed, ownCapital } from "@/lib/domain/capital";
+import { formatMoney } from "@/lib/format";
 
 export const metadata = { title: "Trades · Ledgerline" };
 
@@ -34,7 +36,7 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
     <>
       {/* Desktop table */}
       <Card className="hidden overflow-x-auto p-0 md:block md:p-0">
-        <table className="w-full min-w-[56rem] text-sm">
+        <table className="w-full min-w-[64rem] text-sm">
           <caption className="sr-only">Trades for {account.name}, newest first</caption>
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-border">
@@ -47,6 +49,11 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
               <th scope="col" className="px-4 py-3 text-right font-medium">Qty</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Entry</th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Exit</th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">
+                <abbr title="Your own money in the trade. Futures with leverage: the most margin the position held. Otherwise: largest position × average entry price." className="no-underline">
+                  Capital
+                </abbr>
+              </th>
               <th scope="col" className="px-4 py-3 text-right font-medium">Held</th>
               <th scope="col" className="px-4 py-3 text-right font-medium" aria-sort="none">Net P&L</th>
               <th scope="col" className="px-4 py-3 font-medium">Result</th>
@@ -77,6 +84,14 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
                 <td className="px-4 py-3 text-right num">{t.maxQty}</td>
                 <td className="px-4 py-3 text-right num">{fmtPrice(t.avgEntry, account.currency)}</td>
                 <td className="px-4 py-3 text-right num">{fmtPrice(t.avgExit, account.currency)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-right num">
+                  {formatMoney(ownCapital(t), account.currency)}
+                  {t.margin != null && t.leverage != null && (
+                    <span className="block text-xs text-subtle" title={`Position value ${formatMoney(capitalUsed(t), account.currency)}`}>
+                      {t.leverage}× leverage
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-right text-muted num">{holdTime(t)}</td>
                 <td className="px-4 py-3 text-right">
                   {t.closedAt ? <PnL amount={t.netPnl} currency={account.currency} /> : <span className="text-subtle">—</span>}
@@ -84,12 +99,11 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
                 <td className="px-4 py-3">
                   <ResultBadge t={t} />
                 </td>
-                <td className="max-w-48 px-4 py-3">
+                <td className="min-w-48 max-w-80 px-4 py-3">
                   <div className="flex flex-wrap gap-1">
-                    {t.journal.tags.slice(0, 2).map((tag) => (
+                    {t.journal.tags.map((tag) => (
                       <Tag key={tag} name={tag} />
                     ))}
-                    {t.journal.tags.length > 2 && <span className="text-xs text-subtle">+{t.journal.tags.length - 2}</span>}
                     {t.journal.mistakes.length > 0 && (
                       <Badge tone="loss">
                         {t.journal.mistakes.length} mistake{t.journal.mistakes.length === 1 ? "" : "s"}
@@ -115,7 +129,8 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
                 </div>
                 <div className="flex items-center justify-between gap-2 text-xs text-muted">
                   <span className="num">
-                    {fmtDateTime(t.openedAt, zone)} · <span className="capitalize">{t.side}</span> {t.maxQty}
+                    {fmtDateTime(t.openedAt, zone)} · <span className="capitalize">{t.side}</span> {t.maxQty} · {formatMoney(ownCapital(t), account.currency)}
+                    {t.leverage != null && t.margin != null ? ` at ${t.leverage}×` : ""}
                   </span>
                   <span className="num">{holdTime(t)}</span>
                 </div>

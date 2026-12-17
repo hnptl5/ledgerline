@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "../styles/tokens.css";
 @import "../styles/tailwind-theme.css";
+@import "../styles/theme-light.css";
+
+/* Inside the desktop sidebar while it is collapsed to icons (html[data-sidebar="collapsed"]). */
+@custom-variant collapsed (&:where([data-sidebar="collapsed"] [data-rail], [data-sidebar="collapsed"] [data-rail] *));
 
 @layer base {
   html {

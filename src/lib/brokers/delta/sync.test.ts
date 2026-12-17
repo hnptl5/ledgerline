@@ -122,3 +122,18 @@ test("another user cannot save a key on, or read the status of, this account", o
     await users.deleteUser(other.userId);
   }
 });
+
+test("margin and leverage come from Delta's fill and stay with the open trade", async () => {
+  const { mapFill } = await import("./mapping.ts");
+  const { groupTrades } = await import("../../domain/grouping.ts");
+  const base = { product_symbol: "ETHUSD", price: "3600", commission: "0.05", product: { contract_type: "perpetual_futures", contract_value: "0.01" } };
+  const open = mapFill({ ...base, id: 1, size: 10, side: "sell", created_at: "2026-03-02T10:00:00Z", meta_data: { leverage: "25", new_position: { margin: "14.4", size: -10 } } }, "a", 85);
+  const add = mapFill({ ...base, id: 2, size: 10, side: "sell", created_at: "2026-03-02T10:05:00Z", meta_data: { leverage: "25", new_position: { margin: "28.8", size: -20 } } }, "a", 85);
+  const close = mapFill({ ...base, id: 3, size: 20, side: "buy", created_at: "2026-03-02T11:00:00Z", meta_data: { leverage: "25", new_position: { margin: "-0.0", size: 0 } } }, "a", 85);
+  assert.equal(open.leverage, 25);
+  assert.equal(add.margin, 2448); // 28.8 USD × 85
+  assert.equal(close.margin, undefined);
+  const [t] = groupTrades([open, add, close].map((f, i) => ({ ...f, id: `f${i}` })));
+  assert.equal(t.margin, 2448);
+  assert.equal(t.leverage, 25);
+});

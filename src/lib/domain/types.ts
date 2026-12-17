@@ -52,6 +52,10 @@ export interface Fill {
   /** "open" / "close" if the broker says so (thinkorswim does). */
   positionEffect?: "open" | "close";
   orderType?: string;
+  /** Delta: leverage on the order. */
+  leverage?: number;
+  /** Delta: margin held on the whole position right after this fill, in the account's currency. */
+  margin?: number;
   source: "csv" | "api" | "seed";
 }
 
@@ -94,6 +98,10 @@ export interface Trade {
   netPnl: number;
   fillIds: string[];
   closedByExpiry: boolean;
+  /** Delta: the most margin the position held (your own money in it), account currency. */
+  margin?: number;
+  /** Delta: leverage when that margin was held. */
+  leverage?: number;
   /** While open: units still held (positive; direction is `side`). */
   openQty?: number;
   /** While open: cash flow so far before fees (+ received, − paid), in the account's currency. */

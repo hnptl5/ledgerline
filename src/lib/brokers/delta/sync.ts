@@ -5,11 +5,11 @@
  * Callers that act for a signed-in user must check ownership first.
  */
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { getDb, schema } from "../../db/client.ts";
 import { open } from "../../crypto/secrets.ts";
 import { saveFills } from "../../data/repo.ts";
-import type { Currency } from "../../domain/types.ts";
+import type { Currency, Fill } from "../../domain/types.ts";
 import { DeltaError, deltaGet, deltaGetAll, type DeltaCreds } from "./client.ts";
 import { conversionRate, currencyProblem, mapFill, mapFunding, settlingAsset, DELTA_INR_PER_USD, type DeltaApiFill, type DeltaApiTx } from "./mapping.ts";
 
@@ -36,6 +36,22 @@ export async function testDeltaKey(creds: DeltaCreds, opts: Opts = {}): Promise<
   } catch (err) {
     return { ok: false, error: err instanceof DeltaError ? err.message : "Couldn't reach Delta. Try again in a minute." };
   }
+}
+
+/** Fills saved before margin was kept (or from a CSV) get Delta's leverage and margin; nothing else changes. */
+export async function addMissingMargin(accountId: string, mapped: Omit<Fill, "id">[]): Promise<number> {
+  const db = getDb();
+  let n = 0;
+  for (const f of mapped) {
+    if (f.margin == null && f.leverage == null) continue;
+    const res = await db
+      .update(fill)
+      .set({ margin: f.margin ?? null, leverage: f.leverage ?? null })
+      .where(and(eq(fill.accountId, accountId), eq(fill.brokerFillId, f.brokerFillId), isNull(fill.margin)))
+      .returning({ id: fill.id });
+    n += res.length;
+  }
+  return n;
 }
 
 export async function syncDeltaAccount(accountId: string, opts: Opts = {}): Promise<{ status: "ok" | "error"; fillsAdded: number; error?: string }> {
@@ -110,6 +126,7 @@ export async function syncDeltaAccount(accountId: string, opts: Opts = {}): Prom
       return finish("error", 0, `Delta's prices no longer match your CSV at ₹${DELTA_INR_PER_USD} per dollar (e.g. ${drift.symbol}), so nothing was saved. Delta may have changed its conversion rate.`);
     }
     const fresh = mapped.filter((f) => !have.has(f.brokerFillId));
+    await addMissingMargin(accountId, mapped.filter((f) => have.has(f.brokerFillId)));
     const symbols = new Map<number, string>();
     for (const f of fillsRes.items) if (f.product_id != null) symbols.set(f.product_id, f.product_symbol);
     const events = funding.map((t) => mapFunding(t, accountId, symbols, conversionRate(t.asset_symbol == null ? undefined : String(t.asset_symbol), cur) ?? 1));

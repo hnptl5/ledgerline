@@ -144,6 +144,11 @@ export function groupTrades(fills: Fill[], events: CashEvent[] = []): Trade[] {
       w.position += applied;
       w.trade.maxQty = Math.max(w.trade.maxQty, Math.abs(w.position));
       remaining -= applied;
+      // Delta's margin is for the position after the whole fill, so it belongs to whichever trade is still open then.
+      if (f.margin != null && Math.abs(remaining) <= EPS && Math.abs(w.position) > EPS && f.margin > (w.trade.margin ?? 0)) {
+        w.trade.margin = f.margin;
+        w.trade.leverage = f.leverage;
+      }
 
       if (Math.abs(w.position) < EPS) {
         w.position = 0;

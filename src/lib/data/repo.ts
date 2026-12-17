@@ -74,6 +74,8 @@ function toFill(r: FillRow): Fill {
     fee: r.fee,
     positionEffect: (r.positionEffect ?? undefined) as Fill["positionEffect"],
     orderType: r.orderType ?? undefined,
+    leverage: r.leverage ?? undefined,
+    margin: r.margin ?? undefined,
     source: r.source as Fill["source"],
   };
 }
@@ -768,6 +770,8 @@ export async function saveFills(
     orderId: f.orderId ?? null,
     positionEffect: f.positionEffect ?? null,
     orderType: f.orderType ?? null,
+    leverage: f.leverage ?? null,
+    margin: f.margin ?? null,
     importId: batchId,
   }));
   for (let i = 0; i < rows.length; i += 200) {

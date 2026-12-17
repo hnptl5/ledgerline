@@ -61,13 +61,14 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
               href={href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
+              title={label}
               className={cn(
-                "flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors",
+                "flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors collapsed:justify-center collapsed:px-0",
                 active ? "bg-accent-soft text-fg font-semibold" : "text-muted hover:bg-surface-raised hover:text-fg",
               )}
             >
-              <Icon aria-hidden className={cn("size-4", active ? "text-accent" : "")} />
-              {label}
+              <Icon aria-hidden className={cn("size-4 shrink-0", active ? "text-accent" : "")} />
+              <span className="collapsed:sr-only">{label}</span>
             </Link>
           </li>
         );
@@ -78,11 +79,11 @@ function NavList({ pathname, onNavigate }: { pathname: string; onNavigate?: () =
 
 export function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-2 px-3 text-base font-semibold text-fg">
+    <Link href="/" className="flex items-center gap-2 px-3 text-base font-semibold text-fg collapsed:px-0" aria-label="Ledgerline home">
       <span aria-hidden className="grid size-7 place-items-center rounded-md bg-accent text-on-accent text-sm font-bold">
         L
       </span>
-      Ledgerline
+      <span className="collapsed:hidden">Ledgerline</span>
     </Link>
   );
 }

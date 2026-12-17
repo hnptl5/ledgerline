@@ -13,6 +13,7 @@ import { byDte, byHold, byHour, byMistake, byPlaybook, byR, bySide, bySymbol, by
 import { RValue, pct } from "./r-value";
 import { displayZone, zoneLabel } from "@/lib/display";
 import { formatMoney } from "@/lib/format";
+import { ownCapital } from "@/lib/domain/capital";
 import { Breakdown } from "./breakdown";
 import { BySector } from "./by-sector";
 
@@ -50,6 +51,8 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
   const zl = zoneLabel(zone);
   const r = rSummary(trades);
   const st = streaks(trades, zone);
+  const capital = trades.reduce((a, t) => a + ownCapital(t), 0);
+  const onMargin = trades.some((t) => t.margin != null);
   const run = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
   return (
@@ -79,6 +82,16 @@ async function ReportsBody({ searchParams }: { searchParams: Promise<Record<stri
           />
           <StatTile label="Net P&L" value={<PnL amount={s.netPnl} currency={cur} size="inherit" />} hint="After fees and funding" empty={!s.trades} />
         </div>
+        {s.trades > 0 && capital > 0 && (
+          <p className="text-sm text-muted">
+            Capital per trade averaged <span className="text-fg num">{formatMoney(capital / s.trades, cur)}</span>, and net P&amp;L was{" "}
+            <span className={`num ${s.netPnl >= 0 ? "text-profit" : "text-loss"}`}>
+              {s.netPnl >= 0 ? "+" : "−"}
+              {Math.abs((s.netPnl / capital) * 100).toFixed(2)}%
+            </span>{" "}
+            of all the capital used.{onMargin ? " Leveraged trades count the margin you put up, not the full position value." : ""}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="r-heading" className="flex flex-col gap-3">

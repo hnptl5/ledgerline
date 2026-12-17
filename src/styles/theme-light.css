@@ -1,0 +1,38 @@
+/*
+ * Light theme: the same roles as tokens.css with light values (Ledgerline's own
+ * palette; every text pair checked to WCAG AA). Used when <html data-theme="light">,
+ * or data-theme="system" on a light-mode computer. Set before first paint by the
+ * script in app/layout.tsx.
+ */
+  :root[data-theme="light"] {
+    --ll-color-bg: #f5f7fa;
+    --ll-color-surface: #ffffff;
+    --ll-color-surface-raised: #f0f3f7;
+    --ll-color-surface-sunken: #e9edf2;
+    --ll-color-border: #e1e6ed;
+    --ll-color-border-input: #7a8494;
+    --ll-color-text: #111827;
+    --ll-color-text-muted: #4b5563;
+    --ll-color-text-subtle: #5b6676;
+    --ll-color-accent: #2457d6;
+    --ll-color-accent-hover: #1c47b4;
+    --ll-color-accent-soft: #e7eeff;
+    --ll-color-on-accent: #ffffff;
+    --ll-color-focus: #2457d6;
+    --ll-color-profit: #0b7d55;
+    --ll-color-profit-soft: #e3f5ec;
+    --ll-color-loss: #c8333a;
+    --ll-color-loss-soft: #fde9ea;
+    --ll-color-warning: #8a5a00;
+    --ll-color-warning-soft: #fdf3dc;
+    --ll-color-danger: #c8333a;
+    --ll-color-on-danger: #ffffff;
+    --ll-color-success: #0b7d55;
+    --ll-color-chart-1: #2457d6;
+    --ll-color-chart-2: #7c3aed;
+    --ll-color-chart-3: #b45309;
+    --ll-color-chart-4: #0e7490;
+    --ll-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+    --ll-shadow-pop: 0 16px 40px rgba(16, 24, 40, 0.18);
+    color-scheme: light;
+  }

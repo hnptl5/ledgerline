@@ -81,6 +81,8 @@ export const fill = pgTable("fill", {
   fee: num("fee").notNull(),
   positionEffect: text("position_effect"),
   orderType: text("order_type"),
+  leverage: num("leverage"),
+  margin: num("margin"),
   source: text("source").notNull(),
   importId: text("import_id"),
 });

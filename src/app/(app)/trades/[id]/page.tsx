@@ -17,6 +17,7 @@ import { NotesCard, PlanCard, TagsCard } from "./journal-panel";
 import { PlaybookCard } from "./playbook-card";
 import { MistakesCard } from "./mistakes-card";
 import { NewsCard } from "./news-card";
+import { capitalUsed, ownCapital, returnOnCapital } from "@/lib/domain/capital";
 
 export const metadata = { title: "Trade · Ledgerline" };
 
@@ -122,6 +123,23 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
               <Fact label="Max size">{t.maxQty}</Fact>
               <Fact label="Avg entry">{fmtPrice(t.avgEntry, cur)}</Fact>
               <Fact label="Avg exit">{fmtPrice(t.avgExit, cur)}</Fact>
+              {t.margin != null ? (
+                <>
+                  <Fact label="Your capital (margin)">{formatMoney(ownCapital(t), cur)}</Fact>
+                  <Fact label="Leverage">{t.leverage != null ? `${t.leverage}×` : "—"}</Fact>
+                  <Fact label="Position value">{formatMoney(capitalUsed(t), cur)}</Fact>
+                </>
+              ) : (
+                <Fact label={t.instrument === "future" || t.instrument === "perpetual" ? "Capital (position value)" : "Capital used"}>
+                  {formatMoney(capitalUsed(t), cur)}
+                </Fact>
+              )}
+              <Fact label="Return on capital">
+                {(() => {
+                  const roc = returnOnCapital(t);
+                  return roc == null ? "—" : `${roc >= 0 ? "+" : "−"}${Math.abs(roc * 100).toFixed(2)}%`;
+                })()}
+              </Fact>
               <Fact label="Gross P&L">{t.closedAt ? formatMoney(t.grossPnl, cur, { sign: true }) : "—"}</Fact>
               <Fact label="Fees">{formatMoney(t.fees, cur)}</Fact>
               {(t.instrument === "perpetual" || t.funding !== 0) && (

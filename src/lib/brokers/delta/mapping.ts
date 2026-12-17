@@ -15,7 +15,7 @@ export interface DeltaApiFill {
   fill_type?: string;
   settling_asset_symbol?: string;
   product?: { contract_type?: string; contract_value?: string | number; settling_asset?: { symbol?: string } };
-  meta_data?: { order_type?: string };
+  meta_data?: { order_type?: string; leverage?: string | number; new_position?: { margin?: string | number; size?: number | string } };
 }
 
 export interface DeltaApiTx {
@@ -68,7 +68,18 @@ export function mapFill(f: DeltaApiFill, accountId: string, rate = 1): Omit<Fill
     multiplier: Number(f.product?.contract_value ?? 1) || 1,
     fee: conv(f.commission, rate),
     orderType: f.meta_data?.order_type,
+    ...marginOf(f, rate),
     source: "api",
+  };
+}
+
+/** Leverage on the order and margin left on the position after the fill (converted), when Delta reports them. */
+export function marginOf(f: DeltaApiFill, rate = 1): { leverage?: number; margin?: number } {
+  const lev = Number(f.meta_data?.leverage);
+  const m = Number(f.meta_data?.new_position?.margin);
+  return {
+    leverage: Number.isFinite(lev) && lev > 0 ? lev : undefined,
+    margin: Number.isFinite(m) && Math.abs(m) > 0 ? conv(Math.abs(m), rate) : undefined,
   };
 }
 
