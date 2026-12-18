@@ -46,6 +46,11 @@ export function PnL({ amount, currency, size = "sm", showSign = true, className 
 
 /* StatTile -------------------------------------------------------------- */
 
+/** The small capitals label over a headline number (tiles, the dashboard strip and hero). */
+export const statLabel = "text-xs font-semibold uppercase tracking-wider text-muted";
+/** The headline number under a statLabel. */
+export const statValue = "text-lg md:text-xl num font-semibold";
+
 type StatTileProps = {
   label: string;
   value?: ReactNode;
@@ -58,8 +63,8 @@ export function StatTile({ label, value, hint, loading, empty }: StatTileProps) 
   return (
     <Card>
       <dl className="flex flex-col gap-1">
-        <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</dt>
-        <dd className="text-lg md:text-xl num font-semibold min-h-9">
+        <dt className={statLabel}>{label}</dt>
+        <dd className={cn(statValue, "min-h-9")}>
           {loading ? (
             <Skeleton className="h-8 w-28" />
           ) : empty ? (

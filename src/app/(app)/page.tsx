@@ -2,7 +2,7 @@ import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { Inbox, Upload } from "lucide-react";
 import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
-import { Card, PnL, StatTile, Badge } from "@/components/ui/display";
+import { Card, PnL, StatTile, Badge, statLabel, statValue } from "@/components/ui/display";
 import { Banner, EmptyState } from "@/components/ui/feedback";
 import { buttonClasses } from "@/components/ui/button";
 import { CalendarMonth } from "@/components/ui/calendar-month";
@@ -33,8 +33,8 @@ const VIEWS = [
 function StripCell({ label, value, children }: { label: string; value: ReactNode; children: ReactNode }) {
   return (
     <dl className="flex min-w-0 flex-col gap-1 bg-surface p-4 md:p-5">
-      <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</dt>
-      <dd className="num text-xl font-semibold text-fg">{value}</dd>
+      <dt className={statLabel}>{label}</dt>
+      <dd className={`${statValue} text-fg`}>{value}</dd>
       <dd className="text-xs text-subtle">{children}</dd>
     </dl>
   );
@@ -101,7 +101,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
-        <nav aria-label="Dashboard views" className="-mb-px flex gap-1 overflow-x-auto">
+        <nav aria-label="Dashboard views" className="-mb-px flex flex-wrap gap-1">
           {VIEWS.map((v) => (
             <Link
               key={v.href}
@@ -124,7 +124,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
 
       {sample && (
         <Banner tone="info" action={<Link href="/settings" className="text-sm font-semibold text-accent hover:underline">Manage</Link>}>
-          You're looking at made-up sample trades. Import your own and clear these in Settings.
+          You&apos;re looking at made-up sample trades. Import your own and clear these in Settings.
         </Banner>
       )}
 
@@ -149,17 +149,17 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
       )}
 
       <section aria-label="Today" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
-        <StripCell label={`Today, ${todayLabel}`} value={<PnL amount={todayStats.netPnl} currency={cur} size="inherit" />}>
+        <StripCell label={`Today, ${todayLabel}`} value={todayStats.trades ? <PnL amount={todayStats.netPnl} currency={cur} size="inherit" /> : <span className="text-subtle">—</span>}>
           {todayStats.trades ? `${todayStats.trades} closed` : "Nothing closed yet"}
         </StripCell>
         <StripCell label="Trades today" value={todayStats.trades}>
           {todayStats.wins} won · {todayStats.losses} lost
         </StripCell>
-        <StripCell label="Last 7 days" value={<PnL amount={weekStats.netPnl} currency={cur} size="inherit" />}>
+        <StripCell label="Last 7 days" value={weekStats.trades ? <PnL amount={weekStats.netPnl} currency={cur} size="inherit" /> : <span className="text-subtle">—</span>}>
           {weekStats.trades} closed trade{weekStats.trades === 1 ? "" : "s"}
         </StripCell>
         <StripCell label="Open now" value={openNow.length}>
-          {openNow.length ? "Live P&L in Open positions" : "No open positions"}
+          {openNow.length ? "Live P&L in the table below" : "No open positions"}
         </StripCell>
       </section>
 
@@ -188,12 +188,16 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         />
       )}
 
-      <section aria-label="Equity" className="grid overflow-hidden rounded-lg border border-border bg-surface lg:grid-cols-[minmax(16rem,1fr)_2.4fr]">
+      <Card role="region" aria-label="Equity" className="grid overflow-hidden p-0 md:p-0 lg:grid-cols-[minmax(16rem,1fr)_2.4fr]">
         <div className="relative flex flex-col gap-5 border-b border-border p-5 lg:border-b-0 lg:border-r">
           <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_0%_0%,color-mix(in_oklab,var(--ll-color-accent)_22%,transparent),transparent_70%)]" />
           <div className="relative flex flex-col gap-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted">Net P&L · {range.label}</span>
-            <PnL amount={s.netPnl} currency={cur} size="inherit" className="text-display font-bold" />
+            <span className={statLabel}>Net P&L · {range.label}</span>
+            {s.trades ? (
+              <PnL amount={s.netPnl} currency={cur} size="inherit" className="text-display font-bold" />
+            ) : (
+              <span className="text-display font-bold text-subtle" title="No closed trades in this range">—</span>
+            )}
             <span className="text-sm text-muted">
               Gross {formatMoney(s.grossPnl, cur, { sign: true })} · {formatMoney(s.fees, cur)} fees
               {s.funding !== 0 && <> · {formatMoney(s.funding, cur, { sign: true })} funding</>}
@@ -221,7 +225,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
           </div>
           <EquityChart points={curve} currency={cur} label={`Equity curve for ${account.name}, ${range.label}`} />
         </div>
-      </section>
+      </Card>
 
       <section aria-labelledby="perf-h" className="flex flex-col gap-3">
         <h2 id="perf-h" className="text-lg text-fg">Performance</h2>
