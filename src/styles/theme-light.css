@@ -1,24 +1,24 @@
 /*
  * Light theme: the same roles as tokens.css with light values (Ledgerline's own
- * palette; every text pair checked to WCAG AA). Used when <html data-theme="light">,
+ * violet palette; every text pair checked to WCAG AA). Used when <html data-theme="light">,
  * or data-theme="system" on a light-mode computer. Set before first paint by the
  * script in app/layout.tsx.
  */
   :root[data-theme="light"] {
-    --ll-color-bg: #f5f7fa;
+    --ll-color-bg: #f6f5fa;
     --ll-color-surface: #ffffff;
-    --ll-color-surface-raised: #f0f3f7;
-    --ll-color-surface-sunken: #e9edf2;
-    --ll-color-border: #e1e6ed;
-    --ll-color-border-input: #7a8494;
-    --ll-color-text: #111827;
-    --ll-color-text-muted: #4b5563;
-    --ll-color-text-subtle: #5b6676;
-    --ll-color-accent: #2457d6;
-    --ll-color-accent-hover: #1c47b4;
-    --ll-color-accent-soft: #e7eeff;
+    --ll-color-surface-raised: #f1eff7;
+    --ll-color-surface-sunken: #ebe8f3;
+    --ll-color-border: #e3e0ec;
+    --ll-color-border-input: #7c778c;
+    --ll-color-text: #16131d;
+    --ll-color-text-muted: #4f4a5c;
+    --ll-color-text-subtle: #5d586b;
+    --ll-color-accent: #6b42e0;
+    --ll-color-accent-hover: #5a32c8;
+    --ll-color-accent-soft: #efeafd;
     --ll-color-on-accent: #ffffff;
-    --ll-color-focus: #2457d6;
+    --ll-color-focus: #6b42e0;
     --ll-color-profit: #0b7d55;
     --ll-color-profit-soft: #e3f5ec;
     --ll-color-loss: #c8333a;
@@ -28,10 +28,10 @@
     --ll-color-danger: #c8333a;
     --ll-color-on-danger: #ffffff;
     --ll-color-success: #0b7d55;
-    --ll-color-chart-1: #2457d6;
-    --ll-color-chart-2: #7c3aed;
+    --ll-color-chart-1: #6b42e0;
+    --ll-color-chart-2: #0e7490;
     --ll-color-chart-3: #b45309;
-    --ll-color-chart-4: #0e7490;
+    --ll-color-chart-4: #be185d;
     --ll-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
     --ll-shadow-pop: 0 16px 40px rgba(16, 24, 40, 0.18);
     color-scheme: light;

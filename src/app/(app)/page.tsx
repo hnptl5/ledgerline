@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { Inbox, Upload } from "lucide-react";
 import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
@@ -21,6 +21,33 @@ export const metadata = { title: "Dashboard · Ledgerline" };
 
 const dayLabel = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+const VIEWS = [
+  { href: "/", label: "Overview" },
+  { href: "/trades", label: "Trades" },
+  { href: "/journal", label: "Journal" },
+  { href: "/calendar", label: "Calendar" },
+  { href: "/reports", label: "Reports" },
+];
+
+function StripCell({ label, value, children }: { label: string; value: ReactNode; children: ReactNode }) {
+  return (
+    <dl className="flex min-w-0 flex-col gap-1 bg-surface p-4 md:p-5">
+      <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</dt>
+      <dd className="num text-xl font-semibold text-fg">{value}</dd>
+      <dd className="text-xs text-subtle">{children}</dd>
+    </dl>
+  );
+}
+
+function HeroRow({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border py-2.5 last:border-0">
+      <dt className="whitespace-nowrap text-muted">{label}</dt>
+      <dd className="num font-semibold text-fg">{value}</dd>
+    </div>
+  );
+}
 
 async function DashboardBody({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -62,10 +89,39 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
   const near = todayLimits.filter((c) => c.status === "near");
   const openNow = all.filter((t) => !t.closedAt && t.openQty && t.openCash != null && !t.sample);
   const isDelta = account.connector === "delta_india";
+  const closedOn = (from: string) => all.filter((t) => t.closedAt && localDate(t.closedAt, zone) >= from);
+  const todayStats = computeStats(closedOn(today));
+  const weekStats = computeStats(closedInRange(all, pickRange("7d", "7d"), zone));
+  const todayLabel = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const counts = new Map<string, number>();
+  for (const t of inRange) counts.set(displaySymbol(t), (counts.get(displaySymbol(t)) ?? 0) + 1);
+  const mostTraded = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
   const names = (cs: typeof todayLimits) => cs.map((c) => c.label.toLowerCase()).join(" and ");
 
   return (
     <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
+        <nav aria-label="Dashboard views" className="-mb-px flex gap-1 overflow-x-auto">
+          {VIEWS.map((v) => (
+            <Link
+              key={v.href}
+              href={v.href}
+              aria-current={v.href === "/" ? "page" : undefined}
+              className={
+                v.href === "/"
+                  ? "border-b-2 border-accent px-3 py-2.5 text-sm font-semibold text-fg"
+                  : "border-b-2 border-transparent px-3 py-2.5 text-sm text-muted hover:text-fg"
+              }
+            >
+              {v.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="pb-2">
+          <RangePicker current={range.key} path="/" fallback="30d" />
+        </div>
+      </div>
+
       {sample && (
         <Banner tone="info" action={<Link href="/settings" className="text-sm font-semibold text-accent hover:underline">Manage</Link>}>
           You're looking at made-up sample trades. Import your own and clear these in Settings.
@@ -92,6 +148,21 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         </Banner>
       )}
 
+      <section aria-label="Today" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
+        <StripCell label={`Today, ${todayLabel}`} value={<PnL amount={todayStats.netPnl} currency={cur} size="inherit" />}>
+          {todayStats.trades ? `${todayStats.trades} closed` : "Nothing closed yet"}
+        </StripCell>
+        <StripCell label="Trades today" value={todayStats.trades}>
+          {todayStats.wins} won · {todayStats.losses} lost
+        </StripCell>
+        <StripCell label="Last 7 days" value={<PnL amount={weekStats.netPnl} currency={cur} size="inherit" />}>
+          {weekStats.trades} closed trade{weekStats.trades === 1 ? "" : "s"}
+        </StripCell>
+        <StripCell label="Open now" value={openNow.length}>
+          {openNow.length ? "Live P&L in Open positions" : "No open positions"}
+        </StripCell>
+      </section>
+
       {openNow.length > 0 && (
         <OpenPositions
           rows={openNow.map((t) => ({
@@ -117,52 +188,72 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <RangePicker current={range.key} path="/" fallback="30d" />
-        <p className="text-sm text-muted">
-          {s.trades} closed trade{s.trades === 1 ? "" : "s"} · {formatMoney(s.fees, cur)} fees
-          {s.funding !== 0 && <> · {formatMoney(s.funding, cur, { sign: true })} funding</>}
-        </p>
-      </div>
+      <section aria-label="Equity" className="grid overflow-hidden rounded-lg border border-border bg-surface lg:grid-cols-[minmax(16rem,1fr)_2.4fr]">
+        <div className="relative flex flex-col gap-5 border-b border-border p-5 lg:border-b-0 lg:border-r">
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_0%_0%,color-mix(in_oklab,var(--ll-color-accent)_22%,transparent),transparent_70%)]" />
+          <div className="relative flex flex-col gap-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">Net P&L · {range.label}</span>
+            <PnL amount={s.netPnl} currency={cur} size="inherit" className="text-display font-bold" />
+            <span className="text-sm text-muted">
+              Gross {formatMoney(s.grossPnl, cur, { sign: true })} · {formatMoney(s.fees, cur)} fees
+              {s.funding !== 0 && <> · {formatMoney(s.funding, cur, { sign: true })} funding</>}
+            </span>
+          </div>
+          <dl className="relative flex flex-col text-sm">
+            <HeroRow label="Closed trades" value={s.trades} />
+            <HeroRow label="Win rate" value={s.winRate != null ? `${(s.winRate * 100).toFixed(1)}%` : "—"} />
+            <HeroRow label="Most traded" value={mostTraded ?? "—"} />
+            <HeroRow label="Best · worst" value={
+              s.bestTrade != null && s.worstTrade != null ? (
+                <span className="flex flex-wrap justify-end gap-x-1">
+                  <PnL amount={s.bestTrade} currency={cur} size="inherit" />
+                  <span className="text-subtle">/</span>
+                  <PnL amount={s.worstTrade} currency={cur} size="inherit" />
+                </span>
+              ) : "—"
+            } />
+          </dl>
+        </div>
+        <div className="flex min-w-0 flex-col gap-3 p-5">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="text-lg text-fg">Equity</h2>
+            <span className="text-xs text-subtle">Cumulative net P&L, by trade</span>
+          </div>
+          <EquityChart points={curve} currency={cur} label={`Equity curve for ${account.name}, ${range.label}`} />
+        </div>
+      </section>
 
-      <section aria-label="Key numbers" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <StatTile label="Net P&L" value={<PnL amount={s.netPnl} currency={cur} size="inherit" />} hint={`Gross ${formatMoney(s.grossPnl, cur, { sign: true })}`} empty={!s.trades} />
-        <StatTile
-          label="Win rate"
-          value={s.winRate != null ? `${(s.winRate * 100).toFixed(1)}%` : undefined}
-          hint={`${s.wins} won · ${s.losses} lost`}
-          empty={s.winRate == null}
-        />
-        <StatTile
-          label="Profit factor"
-          value={pf != null ? pf.toFixed(2) : s.wins ? "No losses" : undefined}
-          hint="Gross wins ÷ gross losses"
-          empty={pf == null && !s.wins}
-        />
-        <StatTile label="Expectancy" value={s.expectancy != null ? <PnL amount={s.expectancy} currency={cur} size="inherit" /> : undefined} hint="Average per trade" empty={s.expectancy == null} />
-        <StatTile
-          label="Avg win / loss"
-          value={
-            s.avgWin != null || s.avgLoss != null ? (
-              <span className="flex flex-wrap gap-x-1">
-                <PnL amount={s.avgWin ?? 0} currency={cur} size="inherit" />
-                <span className="text-subtle">/</span>
-                <PnL amount={s.avgLoss ?? 0} currency={cur} size="inherit" />
-              </span>
-            ) : undefined
-          }
-          empty={s.avgWin == null && s.avgLoss == null}
-        />
-        <StatTile label="Max drawdown" value={<PnL amount={s.maxDrawdown} currency={cur} size="inherit" showSign />} hint="Worst dip from a peak" empty={!s.trades} />
+      <section aria-labelledby="perf-h" className="flex flex-col gap-3">
+        <h2 id="perf-h" className="text-lg text-fg">Performance</h2>
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <StatTile
+            label="Win rate"
+            value={s.winRate != null ? `${(s.winRate * 100).toFixed(1)}%` : undefined}
+            hint={`${s.wins} won · ${s.losses} lost`}
+            empty={s.winRate == null}
+          />
+          <StatTile
+            label="Profit factor"
+            value={pf != null ? pf.toFixed(2) : s.wins ? "No losses" : undefined}
+            hint={
+              s.avgWin != null || s.avgLoss != null ? (
+                <>Average win {formatMoney(s.avgWin ?? 0, cur)} vs loss {formatMoney(Math.abs(s.avgLoss ?? 0), cur)}</>
+              ) : "Gross wins ÷ gross losses"
+            }
+            empty={pf == null && !s.wins}
+          />
+          <StatTile label="Expectancy" value={s.expectancy != null ? <PnL amount={s.expectancy} currency={cur} size="inherit" /> : undefined} hint="Average per trade, after costs" empty={s.expectancy == null} />
+          <StatTile label="Max drawdown" value={<PnL amount={s.maxDrawdown} currency={cur} size="inherit" showSign />} hint="Worst dip from a peak" empty={!s.trades} />
+        </div>
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
         <Card className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-lg text-fg">Equity curve</h2>
-            <span className="text-xs text-subtle">Cumulative net P&L, by trade</span>
+            <h2 className="text-lg text-fg">Daily P&L</h2>
+            <span className="text-xs text-subtle">Net, by the day trades closed</span>
           </div>
-          <EquityChart points={curve} currency={cur} label={`Equity curve for ${account.name}, ${range.label}`} />
+          <PnlBars points={days.map((d) => ({ label: dayLabel(d.date), value: d.pnl }))} currency={cur} label={`Daily net P&L, ${range.label}`} />
         </Card>
         <Card className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between gap-2">
@@ -176,14 +267,6 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
           <CalendarMonth month={month} days={monthDays} currency={cur} today={today} compact />
         </Card>
       </div>
-
-      <Card className="flex flex-col gap-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-lg text-fg">Daily P&L</h2>
-          <span className="text-xs text-subtle">Net, by the day trades closed</span>
-        </div>
-        <PnlBars points={days.map((d) => ({ label: dayLabel(d.date), value: d.pnl }))} currency={cur} label={`Daily net P&L, ${range.label}`} />
-      </Card>
 
       <Card className="flex flex-col gap-1 p-0 md:p-0">
         <div className="flex items-baseline justify-between gap-2 px-4 pt-4 md:px-5">

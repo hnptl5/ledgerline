@@ -137,6 +137,7 @@ function useHover(n: number, xAt: (i: number) => number) {
 
 export function EquityChart({ points, currency, label }: { points: Point[]; currency: Currency; label: string }) {
   const tableId = useId();
+  const fillId = `eq-fill-${tableId.replace(/[^a-zA-Z0-9]/g, "")}`;
   const values = useMemo(() => points.map((p) => p.value), [points]);
   const { ticks, y } = useScale(values);
   const xAt = (k: number) => PAD.left + (points.length <= 1 ? 0 : (k / (points.length - 1)) * (W - PAD.left - PAD.right));
@@ -163,7 +164,18 @@ export function EquityChart({ points, currency, label }: { points: Point[]; curr
           onKeyDown={h.onKey}
           onBlur={h.onLeave}
         >
+          <defs>
+            <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="var(--ll-color-accent)" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="var(--ll-color-accent)" stopOpacity={0} />
+            </linearGradient>
+          </defs>
           <Grid ticks={ticks} y={y} currency={currency} />
+          <path
+            aria-hidden
+            d={`${d}L${xAt(points.length - 1).toFixed(1)},${(H - PAD.bottom).toFixed(1)}L${xAt(0).toFixed(1)},${(H - PAD.bottom).toFixed(1)}Z`}
+            fill={`url(#${fillId})`}
+          />
           <path d={d} fill="none" className="stroke-accent" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {h.i != null && (
             <g aria-hidden>

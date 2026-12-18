@@ -58,8 +58,8 @@ export function StatTile({ label, value, hint, loading, empty }: StatTileProps) 
   return (
     <Card>
       <dl className="flex flex-col gap-1">
-        <dt className="text-xs text-muted">{label}</dt>
-        <dd className="text-base md:text-lg xl:text-xl num min-h-9">
+        <dt className="text-xs font-semibold uppercase tracking-wider text-muted">{label}</dt>
+        <dd className="text-lg md:text-xl num font-semibold min-h-9">
           {loading ? (
             <Skeleton className="h-8 w-28" />
           ) : empty ? (

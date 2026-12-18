@@ -26,15 +26,15 @@ export function closedInRange<T extends Trade>(trades: T[], range: Range, zone: 
 /** Segmented date-range links. The page's default range gets the bare path. */
 export function RangePicker({ current, path, fallback }: { current: RangeKey; path: string; fallback: RangeKey }) {
   return (
-    <nav aria-label="Date range" className="flex rounded-md border border-border bg-surface p-0.5">
+    <nav aria-label="Date range" className="flex rounded-md border border-border bg-surface p-1">
       {RANGES.map((r) => (
         <Link
           key={r.key}
           href={r.key === fallback ? path : `${path}?range=${r.key}`}
           aria-current={r.key === current ? "page" : undefined}
           className={cn(
-            "rounded-sm px-3 py-1.5 text-sm",
-            r.key === current ? "bg-surface-raised font-semibold text-fg" : "text-muted hover:text-fg",
+            "rounded-sm px-3 py-1 text-sm font-medium",
+            r.key === current ? "bg-accent font-semibold text-on-accent" : "text-muted hover:text-fg",
           )}
         >
           {r.label}

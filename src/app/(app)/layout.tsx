@@ -24,7 +24,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       </a>
       <aside
         data-rail
-        className="sticky top-0 hidden h-screen w-[var(--ll-layout-sidebar)] shrink-0 flex-col gap-6 border-r border-border bg-surface p-3 pt-4 transition-[width] duration-200 lg:flex collapsed:w-[var(--ll-layout-sidebar-collapsed)] collapsed:px-2"
+        className="sticky top-0 hidden h-screen w-[var(--ll-layout-sidebar)] shrink-0 flex-col gap-6 border-r border-border bg-bg p-3 pt-4 transition-[width] duration-200 lg:flex collapsed:w-[var(--ll-layout-sidebar-collapsed)] collapsed:px-2"
       >
         <div className="flex items-center justify-between gap-1 collapsed:flex-col collapsed:items-center">
           <Brand />
