@@ -18,7 +18,7 @@ export async function NewsCard({ symbol, openedAt, closedAt, zone }: { symbol: s
   const news = await companyNews(symbol, from, end < cap ? end : cap);
   if (!news?.length) return null;
   return (
-    <Card className="flex flex-col gap-1 p-0 md:p-0">
+    <Card flush className="flex flex-col gap-1">
       <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4 md:px-5">
         <h2 className="text-lg text-fg">News around this trade</h2>
         <span className="text-xs text-subtle">{symbol} · from Finnhub</span>

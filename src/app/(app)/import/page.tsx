@@ -76,7 +76,7 @@ async function ImportBody() {
         </Card>
       </div>
 
-      <Card className="flex flex-col gap-3 p-0 md:p-0">
+      <Card flush className="flex flex-col gap-3">
         <h2 className="px-4 pt-4 text-lg text-fg md:px-5 md:pt-5">Import history</h2>
         {imports.length === 0 ? (
           <EmptyState icon={FileClock} title="No imports yet" help="Each upload or sync shows up here with what it added." />

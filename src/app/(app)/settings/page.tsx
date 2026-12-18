@@ -34,7 +34,7 @@ async function SettingsBody() {
 
   return (
     <div className="flex flex-col gap-6">
-      <Card className="flex flex-col gap-1 p-0 md:p-0">
+      <Card flush className="flex flex-col gap-1">
         <div className="px-4 pt-4 md:px-5">
           <h2 className="text-lg text-fg">Broker accounts</h2>
           <p className="text-sm text-muted">

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChevronRight, Target, TriangleAlert } from "lucide-react";
-import { Card, PnL } from "@/components/ui/display";
+import { Card, PnL, tableHead } from "@/components/ui/display";
 import { cn } from "@/lib/cn";
 import { usePref } from "@/lib/use-pref";
 import { fmtPrice } from "@/lib/display";
@@ -167,7 +167,7 @@ export function OpenPositions({
   const isLive = status === "Live" || status?.startsWith("Live ·");
 
   return (
-    <Card className="p-0 md:p-0">
+    <Card flush>
       <button
         type="button"
         onClick={toggle}
@@ -220,7 +220,7 @@ export function OpenPositions({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[58rem] text-sm">
               <caption className="sr-only">Open positions with running P&amp;L. Select a column to sort.</caption>
-              <thead className="text-left text-xs text-muted">
+              <thead className={`text-left ${tableHead}`}>
                 <tr className="border-b border-border">
                   {head("symbol", "Symbol", false)}
                   {head("qty", "Qty")}
@@ -229,8 +229,8 @@ export function OpenPositions({
                   {head("pnl", hasFees ? "P&L before fees" : "P&L")}
                   {hasFees && head("net", "After fees")}
                   {head("pct", "P&L %")}
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Stop (risk)</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Target</th>
+                  <th scope="col" className="px-3 py-2 text-right">Stop (risk)</th>
+                  <th scope="col" className="px-3 py-2 text-right">Target</th>
                   {head("r", "R now / plan")}
                 </tr>
               </thead>

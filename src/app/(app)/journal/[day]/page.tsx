@@ -91,7 +91,7 @@ async function DayBody({ params }: { params: Promise<{ day: string }> }) {
               ))}
             </Card>
           )}
-          <Card className="flex flex-col gap-1 p-0 md:p-0">
+          <Card flush className="flex flex-col gap-1">
             <div className="flex items-baseline justify-between gap-2 px-4 pt-4 md:px-5">
               <h2 className="text-lg text-fg">Trades</h2>
               <span className="text-xs text-subtle">Closed this day · {zoneLabel(zone)}</span>

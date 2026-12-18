@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Page, PageSkeleton } from "@/components/shell/page";
-import { Badge, Card, PnL } from "@/components/ui/display";
+import { Badge, Card, PnL, tableHead } from "@/components/ui/display";
 import { Banner } from "@/components/ui/feedback";
 import { getActiveAccount } from "@/lib/session";
 import { getPlaybook, getTrade, listMistakes, listPlaybooks, listShots, listTags } from "@/lib/data/store";
@@ -145,18 +145,18 @@ async function TradeBody({ params }: { params: Promise<{ id: string }> }) {
             </dl>
           </Card>
 
-          <Card className="overflow-x-auto p-0 md:p-0">
-            <h2 className="px-4 pt-4 text-lg text-fg md:px-5">Fills</h2>
+          <Card flush className="overflow-x-auto">
+            <h2 className="px-4 pt-4 text-lg text-fg">Fills</h2>
             <table className="mt-2 w-full min-w-[36rem] text-sm">
               <caption className="sr-only">Fills in this trade, oldest first</caption>
-              <thead className="text-left text-xs text-muted">
+              <thead className={`text-left ${tableHead}`}>
                 <tr className="border-b border-border">
-                  <th scope="col" className="px-4 py-2 font-medium">Time ({zoneLabel(zone)})</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Side</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Qty</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Price</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Fee</th>
-                  <th scope="col" className="px-4 py-2 font-medium">Order</th>
+                  <th scope="col" className="px-4 py-2">Time ({zoneLabel(zone)})</th>
+                  <th scope="col" className="px-4 py-2">Side</th>
+                  <th scope="col" className="px-4 py-2 text-right">Qty</th>
+                  <th scope="col" className="px-4 py-2 text-right">Price</th>
+                  <th scope="col" className="px-4 py-2 text-right">Fee</th>
+                  <th scope="col" className="px-4 py-2">Order</th>
                 </tr>
               </thead>
               <tbody>

@@ -41,7 +41,7 @@ async function JournalBody({ searchParams }: { searchParams: Promise<Record<stri
 
   return (
     <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
-      <Card className="flex min-w-0 flex-col gap-1 p-0 md:p-0">
+      <Card flush className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 md:px-5">
           <MonthNav month={month} path="/journal" />
           <span className="text-xs text-subtle">

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Card, PnL } from "@/components/ui/display";
+import { Card, PnL, tableHead } from "@/components/ui/display";
 import { formatMoney, type Currency } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import type { ReportRow } from "@/lib/domain/reports";
@@ -26,7 +26,7 @@ export function Breakdown({
 }) {
   const max = Math.max(...rows.map((r) => Math.abs(r.net)), 0) || 1;
   return (
-    <Card className="flex flex-col gap-1 p-0 md:p-0">
+    <Card flush className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 px-4 pt-4 md:px-5">
         <h2 className="text-lg text-fg">{title}</h2>
         {note && <span className="text-xs text-subtle">{note}</span>}
@@ -39,14 +39,14 @@ export function Breakdown({
             <caption className="sr-only">
               {title}: trades, win rate, net P&L, average per trade and fees in each group
             </caption>
-            <thead className="text-left text-xs text-muted">
+            <thead className={`text-left ${tableHead}`}>
               <tr className="border-b border-border">
-                <th scope="col" className="px-4 py-3 font-medium md:pl-5">{group}</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">Trades</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">Win rate</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">Net P&L</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">Avg / trade</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium md:pr-5">Fees</th>
+                <th scope="col" className="px-4 py-3 md:pl-5">{group}</th>
+                <th scope="col" className="px-4 py-3 text-right">Trades</th>
+                <th scope="col" className="px-4 py-3 text-right">Win rate</th>
+                <th scope="col" className="px-4 py-3 text-right">Net P&L</th>
+                <th scope="col" className="px-4 py-3 text-right">Avg / trade</th>
+                <th scope="col" className="px-4 py-3 text-right md:pr-5">Fees</th>
               </tr>
             </thead>
             <tbody>

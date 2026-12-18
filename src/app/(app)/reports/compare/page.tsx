@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
 import { shiftDay, shiftMonth } from "@/components/shell/month-nav";
-import { Card, PnL } from "@/components/ui/display";
+import { Card, PnL, tableHead } from "@/components/ui/display";
 import { Input, Select } from "@/components/ui/form";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { getActiveAccount } from "@/lib/session";
@@ -209,22 +209,22 @@ async function CompareBody({ searchParams }: { searchParams: Promise<Params> }) 
         </form>
       </Card>
 
-      <Card className="p-0 md:p-0">
+      <Card flush>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[34rem] text-sm">
             <caption className="sr-only">A compared with B. Difference is B minus A.</caption>
-            <thead className="text-left text-xs text-muted">
+            <thead className={`text-left ${tableHead}`}>
               <tr className="border-b border-border align-bottom">
-                <th scope="col" className="px-4 py-3 font-medium md:px-5">Measure</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">
+                <th scope="col" className="px-4 py-3 md:px-5">Measure</th>
+                <th scope="col" className="px-4 py-3 text-right">
                   <span className="block text-fg">A</span>
                   <span className="block font-normal">{describe(a, name)}</span>
                 </th>
-                <th scope="col" className="px-4 py-3 text-right font-medium">
+                <th scope="col" className="px-4 py-3 text-right">
                   <span className="block text-fg">B</span>
                   <span className="block font-normal">{describe(b, name)}</span>
                 </th>
-                <th scope="col" className="px-4 py-3 text-right font-medium md:px-5">B − A</th>
+                <th scope="col" className="px-4 py-3 text-right md:px-5">B − A</th>
               </tr>
             </thead>
             <tbody>

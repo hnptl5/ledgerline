@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Plus, RefreshCw, Trash2, Inbox, Link2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox, Input, Select, Switch, Textarea } from "@/components/ui/form";
-import { Badge, Card, PnL, Skeleton, StatTile, Tag } from "@/components/ui/display";
+import { Badge, Card, PnL, Skeleton, StatTile, Tag, tableHead } from "@/components/ui/display";
 import { Banner, EmptyState, ErrorState } from "@/components/ui/feedback";
 import { Dialog, DialogClose, Tabs, Tooltip } from "@/components/ui/overlay";
 import { CalendarMonth } from "@/components/ui/calendar-month";
@@ -154,17 +154,17 @@ export default function DesignPage() {
       </Section>
 
       <Section title="Table">
-        <Card className="overflow-x-auto p-0 md:p-0">
+        <Card flush className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
             <caption className="sr-only">Sample trades</caption>
-            <thead className="text-left text-xs text-muted">
+            <thead className={`text-left ${tableHead}`}>
               <tr className="border-b border-border">
-                <th scope="col" className="px-4 py-3 font-medium">Opened</th>
-                <th scope="col" className="px-4 py-3 font-medium">Symbol</th>
-                <th scope="col" className="px-4 py-3 font-medium">Side</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium" aria-sort="none">Qty</th>
-                <th scope="col" className="px-4 py-3 text-right font-medium" aria-sort="descending">Net P&L</th>
-                <th scope="col" className="px-4 py-3 font-medium">Result</th>
+                <th scope="col" className="px-4 py-3">Opened</th>
+                <th scope="col" className="px-4 py-3">Symbol</th>
+                <th scope="col" className="px-4 py-3">Side</th>
+                <th scope="col" className="px-4 py-3 text-right" aria-sort="none">Qty</th>
+                <th scope="col" className="px-4 py-3 text-right" aria-sort="descending">Net P&L</th>
+                <th scope="col" className="px-4 py-3">Result</th>
               </tr>
             </thead>
             <tbody>

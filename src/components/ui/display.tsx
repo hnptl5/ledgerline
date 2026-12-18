@@ -5,13 +5,18 @@ import { formatMoney, type Currency } from "@/lib/format";
 
 /* Card ------------------------------------------------------------------ */
 
-type CardProps = HTMLAttributes<HTMLDivElement> & { variant?: "default" | "raised" | "interactive" };
+type CardProps = HTMLAttributes<HTMLDivElement> & {
+  variant?: "default" | "raised" | "interactive";
+  /** No inner padding: for tables, lists and split panels that run edge to edge. */
+  flush?: boolean;
+};
 
-export function Card({ variant = "default", className, ...rest }: CardProps) {
+export function Card({ variant = "default", flush, className, ...rest }: CardProps) {
   return (
     <div
       className={cn(
-        "relative min-w-0 rounded-lg border border-border p-4 md:p-5",
+        "relative min-w-0 rounded-lg border border-border",
+        flush ? !/\boverflow-/.test(className ?? "") && "overflow-hidden" : "p-4 md:p-5",
         variant === "raised" ? "bg-surface-raised shadow-card" : "bg-surface",
         variant === "interactive" && "transition-colors hover:border-accent",
         className,
@@ -80,6 +85,30 @@ export function StatTile({ label, value, hint, loading, empty }: StatTileProps) 
     </Card>
   );
 }
+
+/* StatStrip ------------------------------------------------------------- */
+
+/** One joined panel of headline numbers, split by hairlines (2 across, 4 on wide screens). */
+export function StatStrip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border xl:grid-cols-4">
+      {children}
+    </section>
+  );
+}
+
+export function StripCell({ label, value, children }: { label: string; value: ReactNode; children?: ReactNode }) {
+  return (
+    <dl className="flex min-w-0 flex-col gap-1 bg-surface p-4 md:p-5">
+      <dt className={statLabel}>{label}</dt>
+      <dd className={cn(statValue, "text-fg")}>{value}</dd>
+      {children && <dd className="text-xs text-subtle">{children}</dd>}
+    </dl>
+  );
+}
+
+/** Header cell look for data tables. */
+export const tableHead = "text-xs font-semibold uppercase tracking-wider text-muted";
 
 /* Badge / Tag ----------------------------------------------------------- */
 

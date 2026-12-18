@@ -2,7 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { Inbox, Upload } from "lucide-react";
 import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
-import { Card, PnL, StatTile, Badge, statLabel, statValue } from "@/components/ui/display";
+import { Card, PnL, StatStrip, StatTile, StripCell, Badge, statLabel } from "@/components/ui/display";
+import { ViewTabs } from "@/components/shell/view-tabs";
 import { Banner, EmptyState } from "@/components/ui/feedback";
 import { buttonClasses } from "@/components/ui/button";
 import { CalendarMonth } from "@/components/ui/calendar-month";
@@ -21,24 +22,6 @@ export const metadata = { title: "Dashboard · Ledgerline" };
 
 const dayLabel = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-
-const VIEWS = [
-  { href: "/", label: "Overview" },
-  { href: "/trades", label: "Trades" },
-  { href: "/journal", label: "Journal" },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/reports", label: "Reports" },
-];
-
-function StripCell({ label, value, children }: { label: string; value: ReactNode; children: ReactNode }) {
-  return (
-    <dl className="flex min-w-0 flex-col gap-1 bg-surface p-4 md:p-5">
-      <dt className={statLabel}>{label}</dt>
-      <dd className={`${statValue} text-fg`}>{value}</dd>
-      <dd className="text-xs text-subtle">{children}</dd>
-    </dl>
-  );
-}
 
 function HeroRow({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -100,27 +83,9 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
-        <nav aria-label="Dashboard views" className="-mb-px flex flex-wrap gap-1">
-          {VIEWS.map((v) => (
-            <Link
-              key={v.href}
-              href={v.href}
-              aria-current={v.href === "/" ? "page" : undefined}
-              className={
-                v.href === "/"
-                  ? "border-b-2 border-accent px-3 py-2.5 text-sm font-semibold text-fg"
-                  : "border-b-2 border-transparent px-3 py-2.5 text-sm text-muted hover:text-fg"
-              }
-            >
-              {v.label}
-            </Link>
-          ))}
-        </nav>
-        <div className="pb-2">
-          <RangePicker current={range.key} path="/" fallback="30d" />
-        </div>
-      </div>
+      <ViewTabs current="/">
+        <RangePicker current={range.key} path="/" fallback="30d" />
+      </ViewTabs>
 
       {sample && (
         <Banner tone="info" action={<Link href="/settings" className="text-sm font-semibold text-accent hover:underline">Manage</Link>}>
@@ -148,7 +113,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         </Banner>
       )}
 
-      <section aria-label="Today" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border lg:grid-cols-4">
+      <StatStrip label="Today">
         <StripCell label={`Today, ${todayLabel}`} value={todayStats.trades ? <PnL amount={todayStats.netPnl} currency={cur} size="inherit" /> : <span className="text-subtle">—</span>}>
           {todayStats.trades ? `${todayStats.trades} closed` : "Nothing closed yet"}
         </StripCell>
@@ -161,7 +126,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         <StripCell label="Open now" value={openNow.length}>
           {openNow.length ? "Live P&L in the table below" : "No open positions"}
         </StripCell>
-      </section>
+      </StatStrip>
 
       {openNow.length > 0 && (
         <OpenPositions
@@ -188,7 +153,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         />
       )}
 
-      <Card role="region" aria-label="Equity" className="grid overflow-hidden p-0 md:p-0 lg:grid-cols-[minmax(16rem,1fr)_2.4fr]">
+      <Card role="region" aria-label="Equity" flush className="grid overflow-hidden lg:grid-cols-[minmax(16rem,1fr)_2.4fr]">
         <div className="relative flex flex-col gap-5 border-b border-border p-5 lg:border-b-0 lg:border-r">
           <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_0%_0%,color-mix(in_oklab,var(--ll-color-accent)_22%,transparent),transparent_70%)]" />
           <div className="relative flex flex-col gap-1">
@@ -272,7 +237,7 @@ async function DashboardBody({ searchParams }: { searchParams: Promise<Record<st
         </Card>
       </div>
 
-      <Card className="flex flex-col gap-1 p-0 md:p-0">
+      <Card flush className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between gap-2 px-4 pt-4 md:px-5">
           <h2 className="text-lg text-fg">Recent trades</h2>
           <Link href="/trades" className="text-sm text-accent hover:underline">

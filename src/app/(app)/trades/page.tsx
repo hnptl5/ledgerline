@@ -2,7 +2,9 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { Inbox, SearchX, Upload } from "lucide-react";
 import { Page, PageHeader, PageSkeleton } from "@/components/shell/page";
-import { Badge, Card, PnL, Tag } from "@/components/ui/display";
+import { Badge, Card, PnL, StatStrip, StripCell, Tag, tableHead } from "@/components/ui/display";
+import { ViewTabs } from "@/components/shell/view-tabs";
+import { computeStats } from "@/lib/domain/stats";
 import { Banner, EmptyState } from "@/components/ui/feedback";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/form";
@@ -35,29 +37,29 @@ function TradeRows({ trades, account }: { trades: JournaledTrade[]; account: Bro
   return (
     <>
       {/* Desktop table */}
-      <Card className="hidden overflow-x-auto p-0 md:block md:p-0">
+      <Card flush className="hidden overflow-x-auto md:block">
         <table className="w-full min-w-[64rem] text-sm">
           <caption className="sr-only">Trades for {account.name}, newest first</caption>
-          <thead className="text-left text-xs text-muted">
+          <thead className={`text-left ${tableHead}`}>
             <tr className="border-b border-border">
               <th scope="col" className="w-10 py-3 pl-4">
                 <SelectAll />
               </th>
-              <th scope="col" className="px-4 py-3 font-medium">Opened ({zoneLabel(zone)})</th>
-              <th scope="col" className="px-4 py-3 font-medium">Symbol</th>
-              <th scope="col" className="px-4 py-3 font-medium">Side</th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">Qty</th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">Entry</th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">Exit</th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">
+              <th scope="col" className="px-4 py-3">Opened ({zoneLabel(zone)})</th>
+              <th scope="col" className="px-4 py-3">Symbol</th>
+              <th scope="col" className="px-4 py-3">Side</th>
+              <th scope="col" className="px-4 py-3 text-right">Qty</th>
+              <th scope="col" className="px-4 py-3 text-right">Entry</th>
+              <th scope="col" className="px-4 py-3 text-right">Exit</th>
+              <th scope="col" className="px-4 py-3 text-right">
                 <abbr title="Your own money in the trade. Futures with leverage: the most margin the position held. Otherwise: largest position × average entry price." className="no-underline">
                   Capital
                 </abbr>
               </th>
-              <th scope="col" className="px-4 py-3 text-right font-medium">Held</th>
-              <th scope="col" className="px-4 py-3 text-right font-medium" aria-sort="none">Net P&L</th>
-              <th scope="col" className="px-4 py-3 font-medium">Result</th>
-              <th scope="col" className="px-4 py-3 font-medium">Tags</th>
+              <th scope="col" className="px-4 py-3 text-right">Held</th>
+              <th scope="col" className="px-4 py-3 text-right" aria-sort="none">Net P&L</th>
+              <th scope="col" className="px-4 py-3">Result</th>
+              <th scope="col" className="px-4 py-3">Tags</th>
             </tr>
           </thead>
           <tbody>
@@ -173,77 +175,102 @@ async function TradesBody({ searchParams }: { searchParams: SP }) {
   }
   const symbols = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 100).map(([s]) => s);
 
+  const st = computeStats(trades);
+  const open = trades.filter((t) => !t.closedAt).length;
+  const cur = account.currency;
+
   return (
     <div className="flex flex-col gap-4">
+      <ViewTabs current="/trades" />
+
       {sample && (
         <Banner tone="info" action={<Link href="/settings" className="text-sm font-semibold text-accent hover:underline">Manage</Link>}>
           These are made-up sample trades so you can look around. Clear them in Settings once your real trades are in.
         </Banner>
       )}
 
-      <form suppressHydrationWarning method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-4" aria-label="Filter trades">
-        <div className="col-span-2 md:col-span-1">
-          <Input label="Symbol" name="q" defaultValue={filter.symbol} placeholder="SPY, BTCUSD…" list="traded-symbols" autoComplete="off" />
-          <datalist id="traded-symbols">
-            {symbols.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
-        </div>
-        <Select
-          label="Result"
-          name="result"
-          defaultValue={filter.result ?? ""}
-          options={[
-            { value: "", label: "All" },
-            { value: "win", label: "Wins" },
-            { value: "loss", label: "Losses" },
-            { value: "open", label: "Open" },
-          ]}
-        />
-        <Select
-          label="Side"
-          name="side"
-          defaultValue={filter.side ?? ""}
-          options={[
-            { value: "", label: "Both" },
-            { value: "long", label: "Long" },
-            { value: "short", label: "Short" },
-          ]}
-        />
-        <Select
-          label="Playbook"
-          name="playbook"
-          defaultValue={filter.playbook ?? ""}
-          options={[
-            { value: "", label: "Any" },
-            { value: "none", label: "No playbook" },
-            ...playbooks.map((p) => ({ value: p.id, label: p.name })),
-          ]}
-        />
-        <Select
-          label="Tag"
-          name="tag"
-          defaultValue={filter.tag ?? ""}
-          options={[{ value: "", label: "Any" }, ...tags.map((t) => ({ value: t, label: t }))]}
-        />
-        <Select
-          label="Mistake"
-          name="mistake"
-          defaultValue={filter.mistake ?? ""}
-          options={[{ value: "", label: "Any" }, ...mistakes.map((m) => ({ value: m, label: m }))]}
-        />
-        <Input label="From" name="from" type="date" defaultValue={filter.from} />
-        <Input label="To" name="to" type="date" defaultValue={filter.to} />
-        <div className="col-span-2 flex gap-2 md:col-span-4">
-          <Button type="submit" variant="secondary">Apply</Button>
-          {filtered && (
-            <Link href="/trades" className="inline-flex h-10 items-center rounded-md px-3 text-sm text-muted hover:text-fg">
-              Clear
-            </Link>
-          )}
-        </div>
-      </form>
+      {trades.length > 0 && (
+        <StatStrip label={filtered ? "Totals for these trades" : "Totals"}>
+          <StripCell label="Net P&L" value={st.trades ? <PnL amount={st.netPnl} currency={cur} size="inherit" /> : <span className="text-subtle">—</span>}>
+            {formatMoney(st.fees, cur)} fees
+          </StripCell>
+          <StripCell label="Closed trades" value={st.trades}>
+            {st.wins} won · {st.losses} lost
+          </StripCell>
+          <StripCell label="Win rate" value={st.winRate != null ? `${(st.winRate * 100).toFixed(1)}%` : <span className="text-subtle">—</span>}>
+            {st.profitFactor != null ? `Profit factor ${st.profitFactor.toFixed(2)}` : "Profit factor —"}
+          </StripCell>
+          <StripCell label="Open" value={open}>
+            {open ? "Still running" : "None open"}
+          </StripCell>
+        </StatStrip>
+      )}
+
+      <Card>
+        <form suppressHydrationWarning method="get" className="grid grid-cols-2 items-end gap-3 md:grid-cols-4" aria-label="Filter trades">
+          <div className="col-span-2 md:col-span-1">
+            <Input label="Symbol" name="q" defaultValue={filter.symbol} placeholder="SPY, BTCUSD…" list="traded-symbols" autoComplete="off" />
+            <datalist id="traded-symbols">
+              {symbols.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </div>
+          <Select
+            label="Result"
+            name="result"
+            defaultValue={filter.result ?? ""}
+            options={[
+              { value: "", label: "All" },
+              { value: "win", label: "Wins" },
+              { value: "loss", label: "Losses" },
+              { value: "open", label: "Open" },
+            ]}
+          />
+          <Select
+            label="Side"
+            name="side"
+            defaultValue={filter.side ?? ""}
+            options={[
+              { value: "", label: "Both" },
+              { value: "long", label: "Long" },
+              { value: "short", label: "Short" },
+            ]}
+          />
+          <Select
+            label="Playbook"
+            name="playbook"
+            defaultValue={filter.playbook ?? ""}
+            options={[
+              { value: "", label: "Any" },
+              { value: "none", label: "No playbook" },
+              ...playbooks.map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
+          <Select
+            label="Tag"
+            name="tag"
+            defaultValue={filter.tag ?? ""}
+            options={[{ value: "", label: "Any" }, ...tags.map((t) => ({ value: t, label: t }))]}
+          />
+          <Select
+            label="Mistake"
+            name="mistake"
+            defaultValue={filter.mistake ?? ""}
+            options={[{ value: "", label: "Any" }, ...mistakes.map((m) => ({ value: m, label: m }))]}
+          />
+          <Input label="From" name="from" type="date" defaultValue={filter.from} />
+          <Input label="To" name="to" type="date" defaultValue={filter.to} />
+          <div className="col-span-2 flex gap-2 md:col-span-4">
+            <Button type="submit" variant="secondary">Apply</Button>
+            {filtered && (
+              <Link href="/trades" className="inline-flex h-10 items-center rounded-md px-3 text-sm text-muted hover:text-fg">
+                Clear
+              </Link>
+            )}
+          </div>
+        </form>
+      </Card>
 
       <p className="text-sm text-muted" aria-live="polite">
         {trades.length} trade{trades.length === 1 ? "" : "s"}
